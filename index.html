@@ -1,0 +1,3040 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>SIGAP — Arena Shooter</title>
+<meta name="description" content="SIGAP: FPS arena ringan di browser. Tanpa install, main di PC dan HP.">
+<meta name="theme-color" content="#0f120d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SIGAP">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0f120d;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#f2f3e9;touch-action:none;user-select:none;-webkit-user-select:none}
+  #game{position:fixed;inset:0}
+  canvas{display:block}
+  .hud{position:fixed;z-index:10;pointer-events:none}
+  #crosshair{left:50%;top:50%;width:0;height:0;--gap:10px}
+  #crosshair i{position:absolute;background:#bcf96b;box-shadow:0 0 3px #000}
+  #crosshair .t{left:-1px;bottom:var(--gap);width:2px;height:9px}
+  #crosshair .b{left:-1px;top:var(--gap);width:2px;height:9px}
+  #crosshair .l{top:-1px;right:var(--gap);height:2px;width:9px}
+  #crosshair .r{top:-1px;left:var(--gap);height:2px;width:9px}
+  #crosshair .dot{left:-1.5px;top:-1.5px;width:3px;height:3px;border-radius:50%}
+  /* Scope overlay: jendela bidik transparan, sekelilingnya gelap */
+  #scope{position:fixed;left:50%;top:50%;z-index:9;pointer-events:none;
+    width:min(74vw,820px);height:min(76vh,620px);
+    transform:translate(-50%,-50%) scale(.96);opacity:0;
+    border:18px solid rgba(13,16,12,.96);border-radius:34px;
+    box-shadow:0 0 0 9999px rgba(5,8,5,.58),inset 0 0 0 3px rgba(242,243,233,.16),inset 0 0 42px rgba(0,0,0,.38),0 18px 50px rgba(0,0,0,.45)}
+  #scope:before,#scope:after{content:"";position:absolute;background:rgba(255,64,48,.9);box-shadow:0 0 5px rgba(0,0,0,.8)}
+  #scope:before{left:50%;top:50%;width:1px;height:54px;transform:translate(-50%,-50%)}
+  #scope:after{left:50%;top:50%;width:54px;height:1px;transform:translate(-50%,-50%)}
+  #scope .scope-dot{position:absolute;left:50%;top:50%;width:7px;height:7px;border-radius:50%;
+    background:#ff4030;box-shadow:0 0 8px #ff4030,0 0 2px #000;transform:translate(-50%,-50%)}
+  #scope .scope-post{position:absolute;left:50%;bottom:-18px;width:150px;height:18px;
+    background:rgba(13,16,12,.96);transform:translateX(-50%);border-radius:0 0 10px 10px}
+  @media (max-width:560px){#scope{width:88vw;height:64vh;border-width:13px;border-radius:26px}}
+  #dmgdir{left:50%;top:50%;width:190px;height:190px;margin:-95px 0 0 -95px;border-radius:50%;
+    border:7px solid transparent;border-top-color:rgba(255,64,40,.95);opacity:0;transition:opacity .45s}
+  #hitmarker{left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);width:26px;height:26px;opacity:0}
+  #hitmarker:before,#hitmarker:after{content:"";position:absolute;background:var(--hm,#ffd23f);box-shadow:0 0 3px #000}
+  #hitmarker:before{left:50%;top:0;width:3px;height:100%;transform:translateX(-50%)}
+  #hitmarker:after{top:50%;left:0;height:3px;width:100%;transform:translateY(-50%)}
+  #topbar{top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 24px));display:grid;grid-template-columns:1fr auto 1fr;column-gap:14px;align-items:center;background:rgba(15,18,13,.78);border:2px solid #bcf96b;border-radius:14px;padding:7px 16px 6px;font-weight:800;letter-spacing:.5px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+  #topbar .team{display:flex;align-items:center;gap:9px;min-width:0}
+  #topbar .team.foe{justify-content:flex-end}
+  #topbar .team-label{font-size:12px;line-height:1.05;letter-spacing:1px}
+  #topbar .team-score{font-size:34px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums;text-shadow:0 2px 4px #000}
+  #topbar .you{color:#bcf96b}#topbar .foe{color:#ff7a59}
+  #topbar .match-center{text-align:center}
+  #topbar .time{display:block;color:#ffd23f;font-size:21px;line-height:1.05;font-variant-numeric:tabular-nums}
+  #topbar .match-label{display:block;color:#e4e7d6;font-size:9px;letter-spacing:1.6px;margin-top:2px}
+  #player-stats{grid-column:1/-1;text-align:center;border-top:1px solid rgba(242,243,233,.22);margin-top:6px;padding-top:5px;color:#f2f3e9;font-size:12px;font-weight:800;letter-spacing:.4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #player-stats b{color:#ffd23f}
+  #ping{top:calc(12px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));
+    display:flex;align-items:flex-end;gap:7px;background:rgba(15,18,13,.72);
+    border:2px solid #ffd23f;border-radius:12px;padding:6px 10px;
+    font-weight:800;font-size:13px;letter-spacing:.5px;color:#ffd23f}
+  #ping .ping-label{opacity:.85}
+  #ping-bars{display:flex;align-items:flex-end;gap:2px;height:16px}
+  #ping-bars i{width:4px;border-radius:1px;background:rgba(242,243,233,.22)}
+  #ping-bars i:nth-child(1){height:5px}#ping-bars i:nth-child(2){height:8px}
+  #ping-bars i:nth-child(3){height:12px}#ping-bars i:nth-child(4){height:16px}
+  #ping-value{min-width:54px;text-align:right;font-variant-numeric:tabular-nums}
+  #ping.good{color:#bcf96b;border-color:#bcf96b}
+  #ping.warn{color:#ffd23f;border-color:#ffd23f}
+  #ping.bad{color:#ff5040;border-color:#ff5040}
+  #ping.good #ping-bars i.on{background:#bcf96b}
+  #ping.warn #ping-bars i.on{background:#ffd23f}
+  #ping.bad #ping-bars i.on{background:#ff5040}
+  #bottomleft{left:calc(14px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom))}
+  #hpwrap{width:190px;height:18px;background:rgba(15,18,13,.72);border:2px solid #f2f3e9;border-radius:9px;overflow:hidden}
+  #hpbar{height:100%;width:100%;background:#bcf96b;transition:width .15s}
+  #hptext{font-weight:800;font-size:15px;margin-top:4px;text-shadow:0 1px 3px #000}
+  #bottomright{right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));text-align:right}
+  #ammo{font-weight:900;font-size:34px;line-height:1;text-shadow:0 2px 4px #000;font-variant-numeric:tabular-nums}
+  #ammo small{font-size:16px;color:#e4e7d6}
+  #weapon{font-weight:700;font-size:13px;color:#ffd23f;letter-spacing:1px}
+  #minimap{top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));
+    width:168px;height:168px;border:2px solid #bcf96b;border-radius:12px;
+    background:rgba(15,18,13,.78);box-shadow:0 4px 14px rgba(0,0,0,.35);display:none}
+  body.playing #minimap{display:block}
+  #killfeed{top:calc(64px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));text-align:right;font-size:13px;font-weight:700;text-shadow:0 1px 3px #000}
+  #killfeed div{margin-bottom:3px;opacity:.95}
+  #damage{inset:0;background:radial-gradient(ellipse at center,transparent 55%,rgba(229,72,46,.55) 100%);opacity:0;transition:opacity .1s}
+  #dmgtexts{position:fixed;inset:0;z-index:11;pointer-events:none;overflow:hidden}
+  .dmg-text{position:absolute;left:0;top:0;font-weight:900;font-size:21px;line-height:1;
+    color:#f2f3e9;letter-spacing:.5px;font-variant-numeric:tabular-nums;white-space:nowrap;
+    text-shadow:0 2px 0 #0b0d0a,2px 0 0 #0b0d0a,-2px 0 0 #0b0d0a,0 -2px 0 #0b0d0a,0 3px 6px rgba(0,0,0,.55);
+    will-change:transform,opacity}
+  .dmg-text.head{color:#ffd23f;font-size:28px}
+  .dmg-text.kill{color:#ff4030;font-size:30px}
+  .dmg-text.head.kill{color:#ff4030}
+  @media (max-width:560px){.dmg-text{font-size:18px}.dmg-text.head{font-size:24px}.dmg-text.kill{font-size:25px}}
+  #center-msg{left:50%;top:38%;transform:translate(-50%,-50%);font-weight:900;font-size:30px;color:#ffd23f;text-shadow:0 2px 6px #000;opacity:0;text-align:center}
+  .overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(15,18,13,.82);padding:18px}
+  .card{background:#f2f3e9;color:#0b0d0a;border:3px solid #0b0d0a;border-radius:16px;box-shadow:8px 8px 0 #bcf96b;max-width:520px;width:100%;padding:26px 28px;text-align:center;max-height:92vh;overflow:auto}
+  .card h1{margin:0;font-size:52px;font-weight:900;letter-spacing:2px}
+  .card h1 span{color:#2e6b1e}
+  .card .sub{font-weight:800;color:#4a5243;letter-spacing:3px;margin:2px 0 16px;font-size:13px}
+  .card p{color:#4a5243;line-height:1.55;margin:8px 0}
+  .keys{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0}
+  .keys span{background:#e4e7d6;border:2px solid #0b0d0a;border-radius:8px;padding:4px 10px;font-weight:700;font-size:13px}
+  button.play{pointer-events:auto;background:#bcf96b;color:#0b0d0a;border:3px solid #0b0d0a;border-radius:12px;box-shadow:4px 4px 0 #0b0d0a;font-size:20px;font-weight:900;padding:13px 42px;cursor:pointer;letter-spacing:1px;margin-top:10px}
+  button.play:active{transform:translate(3px,3px);box-shadow:1px 1px 0 #0b0d0a}
+  .hidden{display:none!important}
+  /* Touch controls: GUI mobile ala HUD FPS (hanya body.touch, desktop utuh) */
+  #touch{position:fixed;inset:0;z-index:15;pointer-events:none;display:none}
+  body.touch #touch{display:block}
+  #stick-base{position:absolute;left:calc(26px + env(safe-area-inset-left));bottom:calc(34px + env(safe-area-inset-bottom));width:134px;height:134px;border:2px solid rgba(242,243,233,.5);border-radius:50%;background:rgba(15,18,13,.28);pointer-events:auto}
+  #stick-base:before{content:"";position:absolute;inset:22px;border:1px dashed rgba(242,243,233,.3);border-radius:50%}
+  #stick-knob{position:absolute;left:50%;top:50%;width:60px;height:60px;border-radius:50%;background:rgba(242,243,233,.38);border:2px solid rgba(242,243,233,.8);transform:translate(-50%,-50%)}
+  .tbtn{position:absolute;pointer-events:auto;border:2px solid rgba(242,243,233,.65);border-radius:50%;font-weight:900;color:#f2f3e9;background:rgba(15,18,13,.42);display:flex;align-items:center;justify-content:center;text-align:center;letter-spacing:.5px;text-shadow:0 1px 3px #000}
+  .tbtn:active{background:rgba(188,249,107,.55);color:#0b0d0a;text-shadow:none}
+  .fire-knob{position:absolute;left:50%;top:50%;width:34%;height:34%;border-radius:50%;background:rgba(242,243,233,.35);border:2px solid rgba(242,243,233,.75);transform:translate(-50%,-50%);pointer-events:none}
+  #btn-fire .fire-label,#btn-fire2 .fire-label{position:relative;z-index:1;pointer-events:none}
+  #btn-fire{right:calc(28px + env(safe-area-inset-right));bottom:calc(30px + env(safe-area-inset-bottom));width:102px;height:102px;background:rgba(255,122,89,.5);border-color:rgba(255,180,160,.85);font-size:15px}
+  #btn-fire2{left:calc(178px + env(safe-area-inset-left));bottom:calc(172px + env(safe-area-inset-bottom));width:64px;height:64px;background:rgba(255,122,89,.42);border-color:rgba(255,180,160,.75);font-size:20px}
+  #btn-jump{right:calc(142px + env(safe-area-inset-right));bottom:calc(42px + env(safe-area-inset-bottom));width:62px;height:62px;font-size:11px}
+  #btn-crouch{right:calc(198px + env(safe-area-inset-right));bottom:calc(122px + env(safe-area-inset-bottom));width:62px;height:62px;font-size:10px}
+  #btn-aim{right:calc(38px + env(safe-area-inset-right));bottom:calc(150px + env(safe-area-inset-bottom));width:66px;height:66px;font-size:11px}
+  #btn-reload{right:calc(120px + env(safe-area-inset-right));bottom:calc(196px + env(safe-area-inset-bottom));width:58px;height:58px;font-size:10px}
+  #btn-aim.on,#btn-crouch.on{background:rgba(46,107,30,.85);border-color:#bcf96b;color:#f2f3e9}
+  #touch-slots{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:8px;pointer-events:none}
+  .slotbtn{position:relative;width:60px;height:56px;border-radius:12px;background:rgba(15,18,13,.5);font-size:16px;flex-direction:column;line-height:1}
+  .slotbtn small{font-size:8px;letter-spacing:.4px;margin-top:3px;opacity:.85}
+  .slotbtn.on{background:rgba(188,249,107,.4);border-color:#bcf96b;color:#fff;box-shadow:0 0 0 2px rgba(188,249,107,.45)}
+  #slots-hud{font-weight:800;font-size:11px;letter-spacing:.6px;color:#e4e7d6;text-shadow:0 1px 3px #000;margin-top:2px}
+  #slots-hud b{color:#0b0d0a;background:#bcf96b;border-radius:4px;padding:0 4px}
+  #rotate-hint{display:none}
+  body.touch #rotate-hint{position:fixed;z-index:16;left:50%;top:calc(96px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(15,18,13,.82);border:2px solid #ffd23f;color:#ffd23f;border-radius:999px;padding:7px 16px;font-weight:800;font-size:13px;pointer-events:none;white-space:nowrap}
+  @media (orientation:portrait){body.touch #rotate-hint{display:block}
+    body.touch #stick-base{width:118px;height:118px;bottom:calc(128px + env(safe-area-inset-bottom))}
+    body.touch #btn-fire{width:94px;height:94px;bottom:calc(122px + env(safe-area-inset-bottom))}
+    body.touch #btn-fire2{left:calc(152px + env(safe-area-inset-left));bottom:calc(258px + env(safe-area-inset-bottom))}
+    body.touch #btn-jump{bottom:calc(134px + env(safe-area-inset-bottom))}
+    body.touch #btn-crouch{bottom:calc(214px + env(safe-area-inset-bottom))}
+    body.touch #btn-aim{bottom:calc(238px + env(safe-area-inset-bottom))}
+    body.touch #btn-reload{bottom:calc(284px + env(safe-area-inset-bottom))}}
+  #scoreboard{position:fixed;inset:0;z-index:14;display:none;align-items:center;justify-content:center;background:rgba(5,8,5,.45);pointer-events:none;padding:14px}
+  #scoreboard.show{display:flex}
+  #scoreboard .board{width:min(920px,96vw);background:rgba(15,18,13,.94);border:3px solid #f2f3e9;border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:16px 18px;color:#f2f3e9}
+  #scoreboard h2{margin:0;text-align:center;font-size:30px;letter-spacing:3px}
+  #scoreboard .board-sub{text-align:center;color:#ffd23f;font-weight:800;margin:2px 0 12px;font-variant-numeric:tabular-nums}
+  #scoreboard .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  #scoreboard .col{border-radius:12px;overflow:hidden;border:2px solid rgba(242,243,233,.35)}
+  #scoreboard .col h3{margin:0;padding:8px 12px;font-size:17px;letter-spacing:1px}
+  #scoreboard .col.blue h3{background:#1d4e79;color:#dff2ff}
+  #scoreboard .col.red h3{background:#7a2418;color:#ffe3dc}
+  #scoreboard table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  #scoreboard th,#scoreboard td{padding:7px 10px;text-align:right;font-size:15px}
+  #scoreboard th:first-child,#scoreboard td:first-child{text-align:left}
+  #scoreboard thead th{background:rgba(242,243,233,.12);color:#e4e7d6;font-size:12px;letter-spacing:1px}
+  #scoreboard tbody tr:nth-child(even){background:rgba(242,243,233,.06)}
+  #scoreboard tr.me{background:rgba(188,249,107,.22)!important;font-weight:900}
+  #scoreboard .total{display:flex;justify-content:space-between;padding:9px 12px;font-weight:900;background:rgba(242,243,233,.12)}
+  .pingmini{display:inline-flex;align-items:flex-end;gap:2px;height:14px;vertical-align:middle}
+  .pingmini i{width:4px;border-radius:1px;background:rgba(242,243,233,.22)}
+  .pingmini i:nth-child(1){height:5px}.pingmini i:nth-child(2){height:8px}.pingmini i:nth-child(3){height:11px}.pingmini i:nth-child(4){height:14px}
+  .pingmini i.on{background:#bcf96b}.pingmini.warn i.on{background:#ffd23f}.pingmini.bad i.on{background:#ff5040}
+  #btn-score{left:calc(24px + env(safe-area-inset-left));top:calc(208px + env(safe-area-inset-top));width:56px;height:56px;font-size:11px}
+  #btn-score.on{background:rgba(188,249,107,.55);color:#0b0d0a;text-shadow:none}
+  @media (max-width:560px){#scoreboard .board{padding:10px}#scoreboard h2{font-size:21px}#scoreboard .cols{gap:7px}#scoreboard th,#scoreboard td{padding:5px 6px;font-size:12px}#scoreboard .col h3{font-size:13px;padding:6px 8px}}
+  #grenade-power{left:50%;bottom:calc(118px + env(safe-area-inset-bottom));transform:translateX(-50%);width:190px;height:14px;border:2px solid #f2f3e9;border-radius:8px;background:rgba(15,18,13,.72);overflow:hidden;opacity:0}
+  #grenade-power i{display:block;height:100%;width:0;background:linear-gradient(90deg,#bcf96b,#ffd23f,#ff7a59)}
+  .weapons{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:12px 0 4px}
+  .weapon-choice{pointer-events:auto;background:#e4e7d6;color:#0b0d0a;border:2px solid #0b0d0a;border-radius:10px;padding:8px 4px;cursor:pointer;font:inherit}
+  .weapon-choice b{display:block;font-size:17px;letter-spacing:.5px}
+  .weapon-choice small{display:block;color:#4a5243;font-weight:700;font-size:10px;line-height:1.35;margin-top:2px}
+  .weapon-choice.selected{background:#bcf96b;box-shadow:3px 3px 0 #0b0d0a}
+  .weapon-note{font-size:12px!important;margin:4px 0 0!important}
+  @media (max-width:560px){.weapons{grid-template-columns:repeat(2,1fr)}}
+  #grenades{font-weight:800;font-size:14px;color:#bcf96b;letter-spacing:1px;text-shadow:0 1px 3px #000;margin-top:2px}
+  #grenades.empty{color:#ff7a59}
+  .sens{display:flex;align-items:center;gap:10px;justify-content:center;margin:12px 0 2px;font-weight:700;font-size:13px;color:#4a5243}
+  .sens input{width:170px;accent-color:#2e6b1e}
+  body.touch #bottomleft{left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom));text-align:center}
+  body.touch #hpwrap{width:min(240px,38vw);margin:0 auto}
+  body.touch #bottomright{right:calc(20px + env(safe-area-inset-right));bottom:calc(228px + env(safe-area-inset-bottom))}
+  body.touch #minimap{width:112px;height:112px}
+  body.touch #ping{top:calc(132px + env(safe-area-inset-top));right:auto;left:calc(12px + env(safe-area-inset-left));padding:4px 8px;font-size:12px}
+  body.touch #killfeed{top:calc(118px + env(safe-area-inset-top));font-size:12px}
+  body.touch #topbar{width:min(350px,54vw)}
+  body.touch #grenade-power{bottom:calc(150px + env(safe-area-inset-bottom))}
+  @media (max-width:560px){.card h1{font-size:40px}#ammo{font-size:26px}#hpwrap{width:140px}#topbar{width:min(224px,calc(100vw - 12px));column-gap:7px;padding:5px 9px 4px;border-radius:11px}#topbar .team{gap:5px}#topbar .team-label{font-size:9px;letter-spacing:.5px}#topbar .team-score{font-size:25px}#topbar .time{font-size:16px}#topbar .match-label{font-size:7px;letter-spacing:1px}#player-stats{font-size:9.5px;margin-top:4px;padding-top:4px}#ping-value{min-width:48px}}
+
+  /* Mobile minimalis: tengah POV bersih, kontrol sekunder collapsible.
+     Hanya body.touch; desktop tidak berubah. */
+  body.touch #topbar{top:calc(7px + env(safe-area-inset-top));width:168px;column-gap:9px;padding:3px 10px;background:rgba(15,18,13,.52);border-width:1px;border-radius:999px;box-shadow:none}
+  body.touch #topbar .team{justify-content:flex-end;gap:0}
+  body.touch #topbar .team.foe{justify-content:flex-start}
+  body.touch #topbar .team-label,body.touch #topbar .match-label,body.touch #player-stats{display:none}
+  body.touch #topbar .team-score{font-size:20px}
+  body.touch #topbar .time{font-size:14px;line-height:1}
+  body.touch #minimap{top:calc(7px + env(safe-area-inset-top));left:calc(7px + env(safe-area-inset-left));width:72px;height:72px;border-width:1px;border-radius:8px;box-shadow:none;opacity:.92}
+  body.touch #ping{top:calc(83px + env(safe-area-inset-top));left:calc(7px + env(safe-area-inset-left));right:auto;gap:4px;padding:2px 6px;border-width:1px;border-radius:999px;background:rgba(15,18,13,.48);font-size:10px}
+  body.touch #ping .ping-label{display:none}
+  body.touch #ping-bars{height:10px;gap:1px}
+  body.touch #ping-bars i{width:3px}
+  body.touch #ping-bars i:nth-child(1){height:4px}body.touch #ping-bars i:nth-child(2){height:6px}
+  body.touch #ping-bars i:nth-child(3){height:8px}body.touch #ping-bars i:nth-child(4){height:10px}
+  body.touch #ping-value{min-width:0}
+  body.touch #killfeed{top:calc(8px + env(safe-area-inset-top));right:calc(58px + env(safe-area-inset-right));font-size:10px;line-height:1.25}
+  body.touch #killfeed div:nth-child(n+3){display:none}
+  body.touch #center-msg{top:31%;font-size:22px}
+  body.touch #stick-base{left:calc(16px + env(safe-area-inset-left));bottom:calc(16px + env(safe-area-inset-bottom));width:112px;height:112px;background:rgba(15,18,13,.2)}
+  body.touch #stick-knob{width:52px;height:52px;background:rgba(242,243,233,.3)}
+  body.touch #bottomleft{left:calc(14px + env(safe-area-inset-left));right:auto;transform:none;bottom:calc(136px + env(safe-area-inset-bottom));text-align:left}
+  body.touch #hpwrap{width:92px;height:10px;border-width:1px;border-radius:999px;margin:0;background:rgba(15,18,13,.55)}
+  body.touch #hptext{font-size:11px;margin-top:2px;line-height:1}
+  body.touch #bottomright{right:calc(18px + env(safe-area-inset-right));bottom:calc(112px + env(safe-area-inset-bottom))}
+  body.touch #ammo{font-size:23px}
+  body.touch #ammo small{font-size:11px}
+  body.touch #weapon{font-size:10px;letter-spacing:.5px}
+  body.touch #slots-hud{display:none}
+  body.touch #grenades{font-size:10px;margin-top:1px}
+  body.touch #btn-fire{right:calc(18px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));width:86px;height:86px;font-size:13px;background:rgba(255,122,89,.44)}
+  body.touch #btn-fire2{left:calc(140px + env(safe-area-inset-left));bottom:calc(148px + env(safe-area-inset-bottom));width:48px;height:48px;font-size:17px;background:rgba(255,122,89,.3);opacity:.78}
+  body.touch #btn-jump{right:calc(112px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom));width:54px;height:54px;font-size:10px;background:rgba(15,18,13,.34)}
+  body.touch #btn-aim{right:calc(29px + env(safe-area-inset-right));bottom:calc(114px + env(safe-area-inset-bottom));width:54px;height:54px;font-size:10px;background:rgba(15,18,13,.34)}
+  body.touch #btn-console{right:calc(9px + env(safe-area-inset-right));top:calc(7px + env(safe-area-inset-top));width:42px;height:42px;font-size:19px;background:rgba(15,18,13,.42)}
+  body.touch #btn-console.on{background:rgba(188,249,107,.72);border-color:#bcf96b;color:#0b0d0a;text-shadow:none}
+  body.touch #btn-reload,body.touch #btn-crouch,body.touch #btn-score,body.touch #touch-slots{opacity:0;visibility:hidden;pointer-events:none;transform:translateX(14px);transition:opacity .16s ease,transform .16s ease,visibility .16s}
+  body.touch.console-open #btn-reload,body.touch.console-open #btn-crouch,body.touch.console-open #btn-score,body.touch.console-open #touch-slots{opacity:1;visibility:visible;pointer-events:auto;transform:none}
+  body.touch #btn-reload{right:calc(92px + env(safe-area-inset-right));bottom:calc(104px + env(safe-area-inset-bottom));width:50px;height:50px;font-size:9px}
+  body.touch #btn-crouch{right:calc(150px + env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));width:50px;height:50px;font-size:9px}
+  body.touch #btn-score{right:calc(9px + env(safe-area-inset-right));top:calc(55px + env(safe-area-inset-top));left:auto;width:48px;height:44px;border-radius:12px;font-size:10px}
+  body.touch #touch-slots{left:auto;right:calc(9px + env(safe-area-inset-right));top:calc(106px + env(safe-area-inset-top));bottom:auto;transform:translateX(14px);flex-direction:column;gap:6px}
+  body.touch.console-open #touch-slots{transform:none}
+  body.touch .slotbtn{width:48px;height:44px;border-radius:10px;font-size:14px;background:rgba(15,18,13,.46)}
+  body.touch .slotbtn small{font-size:7px}
+  body.touch #grenade-power{bottom:calc(92px + env(safe-area-inset-bottom));width:140px;height:10px}
+  body.touch #rotate-hint{top:calc(48px + env(safe-area-inset-top));padding:5px 10px;font-size:11px}
+  @media (orientation:portrait){
+    body.touch #stick-base{width:104px;height:104px;bottom:calc(112px + env(safe-area-inset-bottom))}
+    body.touch #btn-fire{width:82px;height:82px;bottom:calc(108px + env(safe-area-inset-bottom))}
+    body.touch #btn-fire2{left:calc(128px + env(safe-area-inset-left));bottom:calc(238px + env(safe-area-inset-bottom))}
+    body.touch #btn-jump{bottom:calc(116px + env(safe-area-inset-bottom))}
+    body.touch #btn-aim{bottom:calc(198px + env(safe-area-inset-bottom))}
+    body.touch #bottomleft{bottom:calc(226px + env(safe-area-inset-bottom))}
+    body.touch #bottomright{bottom:calc(196px + env(safe-area-inset-bottom))}
+    body.touch #btn-reload{bottom:calc(188px + env(safe-area-inset-bottom))}
+    body.touch #btn-crouch{bottom:calc(160px + env(safe-area-inset-bottom))}
+  }
+
+  /* Rasa HUD mobile minimalis: ikon kecil transparan di tepi, POV bersih. */
+  #teamlist{display:none}
+  body.touch.playing #teamlist{display:block;position:fixed;z-index:10;pointer-events:none;left:calc(7px + env(safe-area-inset-left));top:calc(108px + env(safe-area-inset-top));width:76px;font-size:9px;line-height:1.25;font-weight:700;text-shadow:0 1px 2px #000}
+  body.touch #teamlist .mate{display:flex;align-items:center;gap:3px;white-space:nowrap;opacity:.92}
+  body.touch #teamlist .mate i{width:5px;height:5px;border-radius:50%;background:#6bc5f9;flex:none}
+  body.touch #teamlist .mate.dead{opacity:.42;text-decoration:line-through}
+  body.touch #teamlist .mate .bar{height:3px;flex:1;background:rgba(242,243,233,.25);border-radius:99px;overflow:hidden}
+  body.touch #teamlist .mate .bar b{display:block;height:100%;background:#bcf96b}
+  body.touch .tbtn{background:rgba(15,18,13,.22);border-color:rgba(242,243,233,.38);backdrop-filter:blur(1px)}
+  body.touch #topbar{width:132px;padding:2px 8px;background:rgba(15,18,13,.38)}
+  body.touch #topbar .team-score{font-size:17px}
+  body.touch #topbar .time{font-size:12px}
+  body.touch #minimap{width:64px;height:64px;opacity:.86}
+  body.touch #ping{top:calc(75px + env(safe-area-inset-top));background:rgba(15,18,13,.32);font-size:9px;padding:1px 5px}
+  body.touch #bottomleft{left:50%;right:auto;transform:translateX(-50%);bottom:calc(9px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;text-align:left}
+  body.touch #hpwrap{width:150px;height:6px;border:0;background:rgba(15,18,13,.5)}
+  body.touch #hptext{font-size:10px;margin:0;min-width:38px}
+  body.touch #bottomright{right:calc(58px + env(safe-area-inset-right));top:calc(6px + env(safe-area-inset-top));bottom:auto;text-align:right;opacity:.94}
+  body.touch #ammo{font-size:19px;line-height:1}
+  body.touch #weapon{font-size:9px;color:#f2f3e9;opacity:.88}
+  body.touch #grenades{font-size:9px;color:#e4e7d6}
+  body.touch #killfeed{top:calc(54px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));font-size:9px;opacity:.86}
+  body.touch #stick-base{width:104px;height:104px;opacity:.82}
+  body.touch #stick-knob{width:48px;height:48px}
+  body.touch #btn-fire{width:76px;height:76px;font-size:25px;background:rgba(255,122,89,.34);border-color:rgba(255,180,160,.55)}
+  body.touch #btn-fire2{width:42px;height:42px;left:calc(132px + env(safe-area-inset-left));bottom:calc(138px + env(safe-area-inset-bottom));font-size:16px;opacity:.68}
+  body.touch #btn-jump{width:48px;height:48px;right:calc(102px + env(safe-area-inset-right));font-size:19px}
+  body.touch #btn-aim{width:48px;height:48px;right:calc(31px + env(safe-area-inset-right));bottom:calc(104px + env(safe-area-inset-bottom));font-size:20px}
+  body.touch #btn-console{width:38px;height:38px;font-size:17px;background:rgba(15,18,13,.3)}
+  body.touch #btn-reload,body.touch #btn-crouch{width:46px;height:46px;font-size:18px}
+  body.touch #btn-score{width:44px;height:40px;font-size:15px;top:calc(50px + env(safe-area-inset-top))}
+  body.touch #touch-slots{top:calc(96px + env(safe-area-inset-top))}
+  body.touch .slotbtn{width:44px;height:40px;font-size:14px;background:rgba(15,18,13,.34)}
+  body.touch .slotbtn small{display:none}
+  @media (orientation:portrait){
+    body.touch #bottomleft{bottom:calc(92px + env(safe-area-inset-bottom))}
+    body.touch #bottomright{bottom:auto}
+    body.touch #btn-fire{width:76px;height:76px}
+    body.touch #btn-aim{bottom:calc(190px + env(safe-area-inset-bottom))}
+    body.touch #teamlist{top:calc(108px + env(safe-area-inset-top))}
+  }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div class="hud" id="damage"></div>
+<div id="scope"><i class="scope-dot"></i><i class="scope-post"></i></div>
+<div class="hud" id="dmgdir"></div>
+<div class="hud" id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
+<div class="hud" id="hitmarker"></div>
+<div id="dmgtexts" aria-hidden="true"></div>
+<div class="hud" id="topbar" aria-label="Skor pertandingan">
+  <div class="team you"><span class="team-label" id="team-ally-label">TIM<br>KAMU</span><span class="team-score" id="score-ally">0</span></div>
+  <div class="match-center"><span class="time" id="timer">3:00</span><span class="match-label">SKOR TIM</span></div>
+  <div class="team foe"><span class="team-score" id="score-enemy">0</span><span class="team-label" id="team-enemy-label">TIM<br>MUSUH</span></div>
+  <div id="player-stats">KILL <b id="stat-kills">0</b> · MATI <b id="stat-deaths">0</b> · K/D <b id="stat-kd">0.00</b> · HEADSHOT <b id="stat-headshots">0</b></div>
+</div>
+<div class="hud warn" id="ping" aria-label="Ping jaringan"><span class="ping-label">PING</span><span id="ping-bars"><i></i><i></i><i></i><i></i></span><span id="ping-value">-- ms</span></div>
+<canvas class="hud" id="minimap" width="336" height="336" aria-label="Minimap arena"></canvas>
+<div id="teamlist" aria-label="Daftar tim"></div>
+<div class="hud" id="killfeed"></div>
+<div class="hud" id="center-msg"></div>
+<div class="hud" id="bottomleft"><div id="hpwrap"><div id="hpbar"></div></div><div id="hptext">100 HP</div></div>
+<div class="hud" id="bottomright"><div id="ammo">30 <small>/ ∞</small></div><div id="weapon">[1] M4 · UTAMA</div><div id="slots-hud"></div><div id="grenades">GRANAT ●●</div></div>
+<div class="hud" id="grenade-power"><i></i></div>
+<div id="scoreboard" aria-label="Leaderboard antar tim"><div class="board">
+  <h2>SCORE</h2><div class="board-sub" id="board-sub">5 VS 5 · 3:00</div>
+  <div class="cols">
+    <section class="col blue"><h3>TIM KAMU · BIRU</h3><table><thead><tr><th>NAMA</th><th>KILL</th><th>DEATH</th><th>PING</th></tr></thead><tbody id="board-ally"></tbody></table><div class="total"><span>TOTAL KILL</span><span id="board-total-ally">0</span></div></section>
+    <section class="col red"><h3>TIM MUSUH · MERAH</h3><table><thead><tr><th>NAMA</th><th>KILL</th><th>DEATH</th><th>PING</th></tr></thead><tbody id="board-enemy"></tbody></table><div class="total"><span>TOTAL KILL</span><span id="board-total-enemy">0</span></div></section>
+  </div>
+</div></div>
+
+<div id="rotate-hint">⟳ Putar HP ke landscape biar enak mainnya</div>
+<div id="touch">
+  <div id="stick-base"><div id="stick-knob"></div></div>
+  <div class="tbtn" id="btn-fire" aria-label="Tembak, geser untuk kendali recoil"><span class="fire-label">◎</span><i class="fire-knob"></i></div>
+  <div class="tbtn" id="btn-fire2" aria-label="Tembak (kiri), geser untuk kendali recoil"><span class="fire-label">◎</span><i class="fire-knob"></i></div>
+  <div class="tbtn" id="btn-jump" aria-label="Lompat">⇧</div>
+  <div class="tbtn" id="btn-reload" aria-label="Reload">↻</div>
+  <div class="tbtn" id="btn-aim" aria-label="Scope">⌖</div>
+  <div class="tbtn" id="btn-crouch" aria-label="Jongkok">⌄</div>
+  <div class="tbtn" id="btn-console" aria-label="Buka konsol kontrol" aria-expanded="false">⋯</div>
+  <div class="tbtn" id="btn-score" aria-label="Leaderboard">☰</div>
+  <div id="touch-slots">
+    <div class="tbtn slotbtn" id="slot-1">1<small>UTAMA</small></div>
+    <div class="tbtn slotbtn" id="slot-2">2<small>DEAGLE</small></div>
+    <div class="tbtn slotbtn" id="slot-3">3<small>PISAU</small></div>
+    <div class="tbtn slotbtn" id="slot-4">4<small>GRANAT</small></div>
+  </div>
+</div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <h1>SIG<span>A</span>P</h1>
+    <div class="sub">ARENA SHOOTER</div>
+    <p>Deathmatch 5 vs 5 selama 3 menit: kamu + 4 bot sekutu biru melawan 5 bot musuh merah di distrik arena berbangunan. Gerak cepat, respawn singkat, skor terbanyak menang. Tanpa install, langsung main.</p>
+    <div class="keys" id="keys-pc">
+      <span>W A S D gerak</span><span>Mouse aim</span><span>Klik kiri tembak</span><span>Klik kanan tahan scope</span><span>Shift sprint</span><span>Ctrl/C tahan jongkok</span><span>Spasi lompat</span><span>R reload</span><span>1 utama · 2 Desert Eagle · 3 pisau · 4 granat</span><span>Granat: klik kiri tahan, lepas = lempar</span><span>T ganti senjata utama saat respawn</span><span>Tab tahan leaderboard</span>
+    </div>
+    <div class="keys hidden" id="keys-touch">
+      <span>Joystick kiri gerak</span><span>Geser kanan aim</span><span>◎ tahan tembak, geser di tombol = kendali recoil</span><span>⌖ scope</span><span>⇧ lompat</span><span>⋯ konsol</span><span>⋯ konsol: slot, ↻ reload, ⌄ jongkok, ☰ skor</span><span>Granat: tahan LEMPAR, lepas = lempar</span><span>SKOR leaderboard</span>
+    </div>
+    <div class="weapons" id="weapon-select" aria-label="Pilih senjata utama">
+      <button type="button" class="weapon-choice selected" data-weapon="M4"><b>M4</b><small>Rifle serbaguna<br>Damage 34 · Mag 30</small></button>
+      <button type="button" class="weapon-choice" data-weapon="AK"><b>AK</b><small>Damage besar, liar<br>Damage 42 · Mag 30</small></button>
+      <button type="button" class="weapon-choice" data-weapon="MP7"><b>MP7</b><small>SMG cepat<br>Damage 21 · Mag 40</small></button>
+      <button type="button" class="weapon-choice" data-weapon="AWP"><b>AWP</b><small>Sniper scope jauh<br>Damage 88 · Mag 5</small></button>
+    </div>
+    <p class="weapon-note">Slot: <b>1</b> utama · <b>2</b> Desert Eagle · <b>3</b> pisau · <b>4</b> granat (klik kiri tahan, lepas untuk melempar). <b>T</b> mengganti senjata utama hanya saat respawn.</p>
+    <div class="sens"><label for="sens">Sensitivitas</label>
+      <input type="range" id="sens" min="0.4" max="2.2" step="0.05" value="1">
+      <span id="sens-val">1.00×</span></div>
+    <button class="play" id="btn-play">MAIN</button>
+    <p style="font-size:12px">Suara disintesis di browser. Headphone disarankan.</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="result">
+  <div class="card">
+    <h1 id="result-title">MENANG!</h1>
+    <div class="sub">HASIL RONDE</div>
+    <p id="result-score" style="font-size:20px;font-weight:800;color:#0b0d0a"></p>
+    <p id="result-detail"></p>
+    <button class="play" id="btn-again">MAIN LAGI</button>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ---------- Setup ----------
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (IS_TOUCH) {
+  document.body.classList.add('touch');
+  document.getElementById('keys-pc').classList.add('hidden');
+  document.getElementById('keys-touch').classList.remove('hidden');
+}
+const ARENA = 48;               // half-size of arena (96x96, ~2x luas map lama)
+const ROUND_TIME = 180;
+const BOT_COUNT = 9; // 4 sekutu biru + 5 musuh merah (pemain anggota kelima tim biru)
+const ALLY_NAMES = ['Sinta','Dewi','Intan','Putri'];
+const ENEMY_NAMES = ['Raka','Bimo','Fajar','Galih','Dimas'];
+const BOT_COLORS = [0xff7a59,0xffd23f,0x6bc5f9,0xc59bf9,0xf96bb8,0x7af9c5];
+
+const renderer = new THREE.WebGLRenderer({antialias:!IS_TOUCH, powerPreference:'high-performance'});
+// Batasi resolusi render: di atas ini beda visualnya kecil, biaya GPU-nya besar.
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 1.75));
+renderer.setSize(innerWidth, innerHeight);
+document.getElementById('game').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfd9e8);
+scene.fog = new THREE.Fog(0xbfd9e8, 68, 152);
+const camera = new THREE.PerspectiveCamera(78, innerWidth/innerHeight, 0.1, 175);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x5a6b4a, 1.05));
+const sun = new THREE.DirectionalLight(0xfff2d8, 1.6);
+sun.position.set(30, 45, 18);
+scene.add(sun);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Arena (procedural) ----------
+// Distrik 96x96: plaza tengah, gudang sudut, depo tepi, gang antar-bangunan.
+// Semua dinding/peti/atap masuk data collider yang sama; minimap, peluru,
+// granat, pemain, dan bot membaca data itu. Mesh digabung per bangunan
+// (mergedBoxGeometry, terangkat/hoisted dari bawah) agar draw call wajar,
+// tapi tetap terpisah per bangunan supaya frustum culling bekerja.
+const colliders = [];   // {minX,maxX,minZ,maxZ,top,bottom,color,mm?}
+const unitBoxGeo = new THREE.BoxGeometry(1,1,1);
+const arenaMats = new Map();
+function arenaMat(color){
+  let m = arenaMats.get(color);
+  if (!m){ m = new THREE.MeshLambertMaterial({color}); arenaMats.set(color, m); }
+  return m;
+}
+let boxBatch = null;    // Map color -> parts[], digabung saat flushBatch()
+function beginBatch(){ boxBatch = new Map(); }
+function flushBatch(){
+  if (!boxBatch) return;
+  for (const [color, parts] of boxBatch){
+    const m = new THREE.Mesh(mergedBoxGeometry(parts), arenaMat(color));
+    m.matrixAutoUpdate = false; m.updateMatrix();
+    scene.add(m);
+  }
+  boxBatch = null;
+}
+function pushBoxMesh(x,y,z,w,h,d,color){
+  if (boxBatch){
+    let parts = boxBatch.get(color);
+    if (!parts){ parts = []; boxBatch.set(color, parts); }
+    parts.push([w,h,d,x,y,z]);
+    return null;
+  }
+  const m = new THREE.Mesh(unitBoxGeo, arenaMat(color));
+  m.position.set(x,y,z); m.scale.set(w,h,d);
+  m.matrixAutoUpdate = false; m.updateMatrix();
+  scene.add(m);
+  return m;
+}
+function box(x,y,z,w,h,d,color,opts){
+  const m = pushBoxMesh(x,y,z,w,h,d,color);
+  const c = {minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,top:y+h/2,bottom:y-h/2,color};
+  if (opts && opts.mm === false) c.mm = false;
+  colliders.push(c);
+  return m;
+}
+// Detail visual rata dinding (bingkai jendela, papan nama, kanopi):
+// tidak punya collider, tidak menghalangi gerak/peluru.
+function decorBox(x,y,z,w,h,d,color){ return pushBoxMesh(x,y,z,w,h,d,color); }
+
+const door = at => ({at, width:2.6, bottom:0, top:3.0});
+const win  = at => ({at, width:2.2, bottom:1.25, top:2.75});
+// Dinding sepanjang X di z tetap, dengan bukaan pintu/jendela asli:
+// segmen penuh di antara bukaan + ambang bawah + ambang atas.
+function wallX(cx, z, len, h, color, openings = []){
+  const t = 0.6, sorted = [...openings].sort((a,b)=>a.at-b.at);
+  let cur = -len/2;
+  for (const o of sorted){
+    const a = o.at - o.width/2, b = o.at + o.width/2;
+    if (a > cur) box(cx+(cur+a)/2, h/2, z, a-cur, h, t, color);
+    if (o.bottom > 0) box(cx+o.at, o.bottom/2, z, o.width, o.bottom, t, color);
+    if (o.top < h) box(cx+o.at, (o.top+h)/2, z, o.width, h-o.top, t, color);
+    cur = Math.max(cur, b);
+  }
+  if (cur < len/2) box(cx+(cur+len/2)/2, h/2, z, len/2-cur, h, t, color);
+}
+function wallZ(x, cz, len, h, color, openings = []){
+  const t = 0.6, sorted = [...openings].sort((a,b)=>a.at-b.at);
+  let cur = -len/2;
+  for (const o of sorted){
+    const a = o.at - o.width/2, b = o.at + o.width/2;
+    if (a > cur) box(x, h/2, cz+(cur+a)/2, t, h, a-cur, color);
+    if (o.bottom > 0) box(x, o.bottom/2, cz+o.at, t, o.bottom, o.width, color);
+    if (o.top < h) box(x, (o.top+h)/2, cz+o.at, t, h-o.top, o.width, color);
+    cur = Math.max(cur, b);
+  }
+  if (cur < len/2) box(x, h/2, cz+(cur+len/2)/2, t, h, len/2-cur, color);
+}
+// Bangunan low-poly orisinal: 4 dinding berbukaan, atap datar + parapet,
+// partisi dalam opsional, peti dalam, papan nama dan kanopi pintu.
+function building(cfg){
+  const {x, z, w, d, h, color, roof} = cfg;
+  const op = cfg.openings || {};
+  beginBatch();
+  wallX(x, z-d/2, w, h, color, op.north || []);
+  wallX(x, z+d/2, w, h, color, op.south || []);
+  wallZ(x-w/2, z, d, h, color, op.west || []);
+  wallZ(x+w/2, z, d, h, color, op.east || []);
+  // atap: permukaan atas rata h (bisa diinjak dari tangga), tidak di minimap
+  box(x, h-0.2, z, w+0.8, 0.4, d+0.8, roof, {mm:false});
+  // parapet tepi atap, dengan celah opsional untuk tangga
+  const pw = w+0.8, pd = d+0.8, py = h+0.325;
+  const parapetX = (zz, gap) => {
+    if (!gap){ box(x, py, zz, pw, 0.65, 0.35, roof); return; }
+    const a = gap.at-gap.width/2, b = gap.at+gap.width/2;
+    if (a > -pw/2) box(x+(-pw/2+a)/2, py, zz, a+pw/2, 0.65, 0.35, roof);
+    if (b < pw/2) box(x+(b+pw/2)/2, py, zz, pw/2-b, 0.65, 0.35, roof);
+  };
+  const parapetZ = (xx, gap) => {
+    if (!gap){ box(xx, py, z, 0.35, 0.65, pd, roof); return; }
+    const a = gap.at-gap.width/2, b = gap.at+gap.width/2;
+    if (a > -pd/2) box(xx, py, z+(-pd/2+a)/2, 0.35, 0.65, a+pd/2, roof);
+    if (b < pd/2) box(xx, py, z+(b+pd/2)/2, 0.35, 0.65, pd/2-b, roof);
+  };
+  const gap = cfg.roofGap || {};
+  parapetX(z-pd/2+0.175, gap.north); parapetX(z+pd/2-0.175, gap.south);
+  parapetZ(x-pw/2+0.175, gap.west);  parapetZ(x+pw/2-0.175, gap.east);
+  if (cfg.partition){
+    const p = cfg.partition;
+    if (p.axis === 'x') box(x+p.at, 1.6, z+p.center, 0.5, 3.2, p.len, color);
+    else box(x+p.center, 1.6, z+p.at, p.len, 3.2, 0.5, color);
+  }
+  for (const [dx,dz,size,height,c] of (cfg.crates || []))
+    box(x+dx, height/2, z+dz, size, height, size, c || 0xb08954);
+  for (const [dx,dz,size,height,c] of (cfg.roofCrates || []))
+    box(x+dx, h+height/2, z+dz, size, height, size, c || 0x9c7648);
+  // papan nama + kanopi pintu (visual saja)
+  const signC = cfg.sign || 0xbcf96b;
+  if (cfg.signSide === 'south') decorBox(x, h-0.55, z+d/2+0.36, Math.min(w*0.55,9), 0.7, 0.12, signC);
+  if (cfg.signSide === 'north') decorBox(x, h-0.55, z-d/2-0.36, Math.min(w*0.55,9), 0.7, 0.12, signC);
+  if (cfg.signSide === 'east')  decorBox(x+w/2+0.36, h-0.55, z, 0.12, 0.7, Math.min(d*0.55,9), signC);
+  if (cfg.signSide === 'west')  decorBox(x-w/2-0.36, h-0.55, z, 0.12, 0.7, Math.min(d*0.55,9), signC);
+  for (const o of (op.south || [])) if (o.bottom === 0)
+    decorBox(x+o.at, 3.25, z+d/2+0.75, o.width+0.8, 0.14, 1.5, signC);
+  for (const o of (op.north || [])) if (o.bottom === 0)
+    decorBox(x+o.at, 3.25, z-d/2-0.75, o.width+0.8, 0.14, 1.5, signC);
+  for (const o of (op.east || [])) if (o.bottom === 0)
+    decorBox(x+w/2+0.75, 3.25, z+o.at, 1.5, 0.14, o.width+0.8, signC);
+  for (const o of (op.west || [])) if (o.bottom === 0)
+    decorBox(x-w/2-0.75, 3.25, z+o.at, 1.5, 0.14, o.width+0.8, signC);
+  flushBatch();
+}
+// Tangga padat menanjak ke arah (dirX,dirZ); tiap anak tangga collider.
+function stairs(x, z, dirX, dirZ, steps, rise, run, width, color){
+  beginBatch();
+  for (let i=0;i<steps;i++){
+    const top = (i+1)*rise, along = (i+0.5)*run;
+    const cx = x + dirX*along, cz = z + dirZ*along;
+    if (dirX !== 0) box(cx, top/2, cz, run, top, width, color);
+    else box(cx, top/2, cz, width, top, run, color);
+  }
+  flushBatch();
+}
+
+(function buildArena(){
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(ARENA*2+10, ARENA*2+10),
+    new THREE.MeshLambertMaterial({color:0x8fae6b}));
+  ground.rotation.x = -Math.PI/2;
+  ground.matrixAutoUpdate = false; ground.updateMatrix(); scene.add(ground);
+  const grid = new THREE.GridHelper(ARENA*2, ARENA, 0x6f8f52, 0x7d9c5e);
+  grid.position.y = 0.02;
+  grid.matrixAutoUpdate = false; grid.updateMatrix(); scene.add(grid);
+  // jalan aspal plaza + gang utama (visual rata tanah)
+  beginBatch();
+  decorBox(0, 0.03, 0, 34, 0.06, 34, 0x9aa38f);
+  decorBox(0, 0.025, 0, ARENA*2, 0.05, 9, 0xa8b39a);
+  decorBox(0, 0.025, 0, 9, 0.05, ARENA*2, 0xa8b39a);
+  flushBatch();
+  // perimeter walls
+  const wallC = 0xe4e7d6, trimC = 0x2e6b1e;
+  box(0,2.5,-ARENA-1, ARENA*2+4,5,2, wallC); box(0,2.5,ARENA+1, ARENA*2+4,5,2, wallC);
+  box(-ARENA-1,2.5,0, 2,5,ARENA*2+4, wallC); box(ARENA+1,2.5,0, 2,5,ARENA*2+4, wallC);
+  box(0,5.15,-ARENA-1, ARENA*2+4,0.3,2.2, trimC); box(0,5.15,ARENA+1, ARENA*2+4,0.3,2.2, trimC);
+  box(-ARENA-1,5.15,0, 2.2,0.3,ARENA*2+4, trimC); box(ARENA+1,5.15,0, 2.2,0.3,ARENA*2+4, trimC);
+  [[-ARENA+3,-ARENA+3],[ARENA-3,-ARENA+3],[-ARENA+3,ARENA-3],[ARENA-3,ARENA-3]]
+    .forEach(([x,z])=> box(x,3.5,z, 4,7,4, 0x2e6b1e));
+
+  // --- Gudang sudut (bisa dimasuki, dua pintu, jendela, partisi, atap) ---
+  const wh = {w:20, d:16, h:4.8};
+  building({...wh, x:-29, z:-29, color:0xd8dcc8, roof:0x4a5243, signSide:'south',
+    openings:{north:[win(-5),win(5)], south:[door(-4),win(5)],
+              west:[win(-3),win(3)], east:[door(-2),win(3.5)]},
+    partition:{axis:'x', at:0, center:-2, len:9},
+    crates:[[-6,4,2.4,2],[6,-4,2.4,2],[5,5,1.8,1.2,0x9c7648]],
+    roofCrates:[[6,4,2,1.2],[-6,-4,1.6,1]],
+    roofGap:{east:{at:-2.3, width:3.2}}});
+  building({...wh, x:29, z:-29, color:0xe8dcc0, roof:0x6b4a2e, signSide:'south', sign:0xffd23f,
+    openings:{north:[win(-5),win(5)], south:[door(4),win(-5)],
+              west:[door(-2),win(3.5)], east:[win(-3),win(3)]},
+    partition:{axis:'x', at:0, center:-2, len:9},
+    crates:[[6,4,2.4,2],[-6,-4,2.4,2],[-5,5,1.8,1.2,0x9c7648]],
+    roofCrates:[[-6,4,2,1.2],[6,-4,1.6,1]]});
+  building({...wh, x:-29, z:29, color:0xcfe0d8, roof:0x2e6b1e, signSide:'north',
+    openings:{south:[win(-5),win(5)], north:[door(-4),win(5)],
+              west:[win(-3),win(3)], east:[door(2),win(-3.5)]},
+    partition:{axis:'x', at:0, center:2, len:9},
+    crates:[[-6,-4,2.4,2],[6,4,2.4,2],[5,-5,1.8,1.2,0x9c7648]],
+    roofCrates:[[6,-4,2,1.2],[-6,4,1.6,1]]});
+  building({...wh, x:29, z:29, color:0xe4d8e8, roof:0x4a3a5a, signSide:'north', sign:0xffd23f,
+    openings:{south:[win(-5),win(5)], north:[door(4),win(-5)],
+              west:[door(2),win(-3.5)], east:[win(-3),win(3)]},
+    partition:{axis:'x', at:0, center:2, len:9},
+    crates:[[6,-4,2.4,2],[-6,4,2.4,2],[-5,-5,1.8,1.2,0x9c7648]],
+    roofCrates:[[-6,-4,2,1.2],[6,4,1.6,1]],
+    roofGap:{west:{at:2.3, width:3.2}}});
+  // tangga ke atap gudang barat-laut dan tenggara
+  stairs(-17.4, -18.2, 0, -1, 10, 0.48, 1.35, 2.4, 0x9aa38f);
+  stairs( 17.4,  18.2, 0,  1, 10, 0.48, 1.35, 2.4, 0x9aa38f);
+
+  // --- Depo tepi tengah (utara/selatan/barat/timur) ---
+  building({x:0, z:-35, w:16, d:10, h:5.2, color:0xf0e6cc, roof:0x8a5a2e,
+    signSide:'south', sign:0xff7a59,
+    openings:{south:[door(0),win(-5.5),win(5.5)], north:[win(-4),win(4)],
+              west:[door(0)], east:[door(0)]},
+    crates:[[-5,2,2.2,1.8],[5,-2,2.2,1.8]]});
+  building({x:0, z:35, w:16, d:10, h:5.2, color:0xdce8f0, roof:0x2e4a6b,
+    signSide:'north', sign:0x6bc5f9,
+    openings:{north:[door(0),win(-5.5),win(5.5)], south:[win(-4),win(4)],
+              west:[door(0)], east:[door(0)]},
+    crates:[[5,2,2.2,1.8],[-5,-2,2.2,1.8]]});
+  building({x:-36, z:0, w:10, d:16, h:5.2, color:0xe8f0dc, roof:0x4a6b2e,
+    signSide:'east',
+    openings:{east:[door(0),win(-5.5),win(5.5)], west:[win(-4),win(4)],
+              north:[door(0)], south:[door(0)]},
+    crates:[[2,-5,2.2,1.8],[-2,5,2.2,1.8]]});
+  building({x:36, z:0, w:10, d:16, h:5.2, color:0xf0dce8, roof:0x6b2e4a,
+    signSide:'west', sign:0xf96bb8,
+    openings:{west:[door(0),win(-5.5),win(5.5)], east:[win(-4),win(4)],
+              north:[door(0)], south:[door(0)]},
+    crates:[[-2,-5,2.2,1.8],[2,5,2.2,1.8]]});
+
+  // --- Gudang kecil tepi: menyisakan gang sempit ke gudang sudut ---
+  building({x:-42, z:-15, w:6, d:7, h:3.4, color:0xd8c8a8, roof:0x6b4a2e, signSide:'east',
+    openings:{east:[door(0)], north:[win(0)], south:[win(0)]}});
+  building({x:42, z:15, w:6, d:7, h:3.4, color:0xc8d8c8, roof:0x2e6b1e, signSide:'west',
+    openings:{west:[door(0)], north:[win(0)], south:[win(0)]}});
+  building({x:-15, z:42, w:7, d:6, h:3.4, color:0xd8d0e8, roof:0x4a3a5a, signSide:'north',
+    openings:{north:[door(0)], west:[win(0)], east:[win(0)]}});
+  building({x:15, z:-42, w:7, d:6, h:3.4, color:0xe8e0c8, roof:0x8a5a2e, signSide:'south',
+    sign:0xffd23f, openings:{south:[door(0)], west:[win(0)], east:[win(0)]}});
+
+  // --- Dinding gang antar-bangunan (koridor sempit, celah di ujung) ---
+  beginBatch();
+  const alleyC = 0xb8bfa8;
+  // panjang 8: ujung dinding berhenti sebelum gudang kecil tepi,
+  // tidak menembus masuk dan membuat kantong jebakan di dalamnya
+  box(-14,1.1,-32, 0.6,2.2,8, alleyC); box(14,1.1,-32, 0.6,2.2,8, alleyC);
+  box(-14,1.1, 32, 0.6,2.2,8, alleyC); box(14,1.1, 32, 0.6,2.2,8, alleyC);
+  box(-32,1.1,-14, 8,2.2,0.6, alleyC); box(32,1.1,-14, 8,2.2,0.6, alleyC);
+  box(-32,1.1, 14, 8,2.2,0.6, alleyC); box(32,1.1, 14, 8,2.2,0.6, alleyC);
+  flushBatch();
+
+  // --- Plaza tengah: blok monumen, peti, barikade, pilar, platform ---
+  beginBatch();
+  box(0,1.5,0, 7,3,7, 0xffd23f);
+  box(0,3.6,0, 3.4,1.2,3.4, 0xf2c21c);
+  const crate = 0xb08954, crate2 = 0x9c7648, block = 0xd8dcc8, accent = 0xbcf96b;
+  [[-13,-13],[13,-13],[-13,13],[13,13]].forEach(([x,z])=>{
+    box(x,1,z, 2.4,2,2.4, crate); box(x,2.6,z, 1.6,1.2,1.6, crate2);
+  });
+  [[-19,0],[19,0]].forEach(([x,z])=> box(x,1.25,z, 2.2,2.5,5, block));
+  [[0,-19],[0,19]].forEach(([x,z])=> box(x,1.25,z, 5,2.5,2.2, block));
+  [[-8,-24],[8,24],[-24,8],[24,-8]].forEach(([x,z])=> box(x,0.6,z, 4.5,1.2,2, crate));
+  [[-24,-8],[24,8],[-8,24],[8,-24]].forEach(([x,z])=> box(x,1.8,z, 2,3.6,2, 0x4a5243));
+  [[-11,-21],[11,21],[-11,21],[11,-21]].forEach(([x,z])=> box(x,1,z, 3,2,3, accent));
+  flushBatch();
+  // platform rendah + anak tangga (posisi tinggi buat scope)
+  beginBatch();
+  box(-17,0.6,16, 7,1.2,7, 0x9aa38f);
+  box(17,0.6,-16, 7,1.2,7, 0x9aa38f);
+  flushBatch();
+  stairs(-17, 20.8, 0, -1, 3, 0.4, 1.1, 2.6, 0x8a9480);
+  stairs(17, -20.8, 0, 1, 3, 0.4, 1.1, 2.6, 0x8a9480);
+  // peti tersebar di jalan antar-bangunan
+  beginBatch();
+  [[-24,-38],[24,38],[-38,24],[38,-24],[-10,-14],[10,14],[-14,10],[14,-10],
+   [-42,32],[42,-32],[32,42],[-32,-42]].forEach(([x,z],i)=>{
+    box(x,0.8,z, 2,1.6,2, i%2 ? crate2 : crate);
+  });
+  flushBatch();
+})();
+
+// ---------- Audio (synthesized) ----------
+let AC = null;
+function audio(){ if(!AC) AC = new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended') AC.resume(); return AC; }
+function tone(freq, dur, type='square', vol=0.12, slideTo=null){
+  try{
+    const ac = audio(), o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, ac.currentTime);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, ac.currentTime+dur);
+    g.gain.setValueAtTime(vol, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime+dur);
+    o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime+dur);
+  }catch(e){}
+}
+function noise(dur, vol=0.2, freq=1800){
+  try{
+    const ac = audio(), n = Math.floor(ac.sampleRate*dur);
+    const buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i=0;i<n;i++) d[i] = (Math.random()*2-1) * (1-i/n);
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const f = ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value = freq;
+    const g = ac.createGain(); g.gain.value = vol;
+    src.connect(f).connect(g).connect(ac.destination); src.start();
+  }catch(e){}
+}
+const sfx = {
+  shoot(w){
+    const snd = (w && w.sound) || {};
+    noise(snd.noiseDur || 0.09, snd.noiseVol || 0.22, snd.noiseFreq || 2600);
+    tone(snd.toneFreq || 160, snd.toneDur || 0.07, 'square', snd.toneVol || 0.10, snd.toneEnd || 60);
+  },
+  switchWeapon(){ noise(0.05,0.07,1200); tone(620,0.05,'square',0.06,840); },
+  botShoot(){ noise(0.07,0.07,1500); },
+  hit(){ tone(1250,0.05,'square',0.10); },
+  kill(){ tone(880,0.09,'square',0.12); setTimeout(()=>tone(1320,0.12,'square',0.12),70); },
+  hurt(){ tone(220,0.12,'sawtooth',0.12,110); },
+  // Reload bertahap mengikuti reloadTime senjata: lepas magasin,
+  // magasin keluar, magasin baru masuk, kokang. Batal bila ganti senjata.
+  reload(w){
+    const dur = (w && w.reloadTime) || 1.5, name = w && w.name;
+    const stage = (frac, fn) => setTimeout(()=>{
+      if (state === 'playing' && player.alive && currentWeapon.name === name) fn();
+    }, dur*frac*1000);
+    noise(0.04,0.06,1600); tone(520,0.05,'square',0.07,380);          // lepas magasin
+    stage(0.34, ()=>{ noise(0.05,0.05,900); tone(340,0.05,'square',0.05,240); }); // magasin keluar
+    stage(0.70, ()=>{ noise(0.06,0.09,1300); tone(640,0.06,'square',0.08,820); }); // magasin masuk
+    stage(0.86, ()=>{ noise(0.05,0.10,2000); tone(880,0.07,'square',0.09,620); }); // kokang
+  },
+  jump(){ tone(300,0.09,'sine',0.06,520); },
+  step(){ noise(0.045,0.035,700); },
+  death(){ tone(400,0.35,'sawtooth',0.12,70); },
+  respawn(){ tone(660,0.1,'sine',0.1,990); },
+  empty(){ tone(900,0.04,'square',0.06); },
+  throwNade(){ noise(0.12,0.06,900); tone(420,0.1,'sine',0.05,760); },
+  meleeSwing(){ noise(0.10,0.10,2400); tone(900,0.09,'sine',0.05,300); },
+  meleeHit(){ noise(0.08,0.16,700); tone(180,0.10,'square',0.12,80); },
+  bounce(){ tone(240,0.05,'square',0.05,150); },
+  explosion(){ noise(0.55,0.5,420); tone(90,0.5,'sine',0.35,38); noise(0.18,0.25,1800); },
+};
+
+// ---------- Viewmodel senjata ----------
+// Bentuk prosedural berbeda per senjata: panjang laras/badan, magasin,
+// popor, dan scope AWP. Semua grup dibuat sekali, yang aktif saja tampil.
+const gun = new THREE.Group();
+const gunVariants = {};
+function vbox(w,h,d,mat,x=0,y=0,z=0,rx=0){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+  m.position.set(x,y,z); m.rotation.x = rx; return m;
+}
+function buildViewmodel(name){
+  const dark = new THREE.MeshLambertMaterial({color:0x23281f});
+  const mid = new THREE.MeshLambertMaterial({color:0x46503f});
+  const lime = new THREE.MeshLambertMaterial({color:0xbcf96b});
+  const yellow = new THREE.MeshLambertMaterial({color:0xffd23f});
+  const g = new THREE.Group();
+  const cfg = {
+    'M4':            {body:0.52, barrel:0.24, mag:0.20, magZ:-0.05, stock:0.18, accent:lime},
+    'AK':            {body:0.58, barrel:0.28, mag:0.27, magZ:-0.02, stock:0.22, accent:yellow, wood:true},
+    'MP7':           {body:0.38, barrel:0.13, mag:0.24, magZ:0.08,  stock:0.10, accent:lime, compact:true},
+    'AWP':           {body:0.68, barrel:0.42, mag:0.13, magZ:-0.08, stock:0.26, accent:yellow, scope:true},
+    'Desert Eagle':  {body:0.30, barrel:0.08, mag:0,    magZ:0,     stock:0,    accent:yellow, pistol:true},
+  }[name];
+  const bodyH = cfg.pistol ? 0.11 : 0.13;
+  g.add(vbox(0.09, bodyH, cfg.body, dark));
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(cfg.scope ? 0.018 : 0.022, cfg.scope ? 0.018 : 0.022, cfg.barrel, 10), dark);
+  barrel.rotation.x = Math.PI/2;
+  barrel.position.set(0, 0.035, -(cfg.body/2 + cfg.barrel/2 - 0.02));
+  g.add(barrel);
+  if (cfg.stock) g.add(vbox(0.075, 0.11, cfg.stock, cfg.wood ? mid : dark, 0, -0.015, cfg.body/2 + cfg.stock/2 - 0.02));
+  const grip = vbox(0.08, cfg.pistol ? 0.24 : 0.20, 0.10, dark, 0, -0.15, cfg.pistol ? 0.08 : 0.14, 0.35);
+  g.add(grip);
+  // Magasin mesh terpisah agar bisa lepas/masuk saat animasi reload.
+  // Pistol: magasin kecil di dasar grip.
+  const magH = cfg.mag || 0.15;
+  const magMesh = vbox(0.07, magH, 0.09, cfg.accent, 0,
+    cfg.pistol ? -0.24 : -(0.06 + magH/2),
+    cfg.pistol ? 0.10 : cfg.magZ,
+    cfg.pistol ? 0.35 : (name === 'AK' ? 0.38 : 0.15));
+  g.add(magMesh);
+  g.userData.mag = magMesh;
+  g.userData.magBase = { y:magMesh.position.y, z:magMesh.position.z, rx:magMesh.rotation.x };
+  if (cfg.compact) g.add(vbox(0.065, 0.16, 0.08, dark, 0, -0.12, -0.16, 0.2)); // foregrip MP7
+  if (cfg.scope){
+    const scopeBody = new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.24,14), dark);
+    scopeBody.rotation.x = Math.PI/2; scopeBody.position.set(0,0.14,-0.08);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.036,14),
+      new THREE.MeshBasicMaterial({color:0x6bc5f9}));
+    lens.position.set(0,0.14,0.045);
+    g.add(scopeBody, lens, vbox(0.035,0.07,0.035,dark,0,0.085,-0.16), vbox(0.035,0.07,0.035,dark,0,0.085,0.0));
+  } else {
+    g.add(vbox(0.03,0.06,0.03,cfg.accent,0,0.10,-cfg.body/2+0.06));
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.011,10,10),
+      new THREE.MeshBasicMaterial({color:0xff4030}));
+    dot.position.set(0,0.115,-cfg.body/2+0.06);
+    g.add(dot, vbox(0.07,0.07,0.025,dark,0,0.095,cfg.body/2-0.05));
+  }
+  g.add(vbox(0.095,0.03,cfg.body*0.78,cfg.accent,0,-0.02,0));
+  g.traverse(o=>{ o.matrixAutoUpdate = false; o.updateMatrix(); });
+  magMesh.matrixAutoUpdate = true;   // hanya magasin yang bergerak (reload)
+  g.visible = false;
+  gun.add(g);
+  gunVariants[name] = g;
+  return g;
+}
+['M4','AK','MP7','AWP','Desert Eagle'].forEach(buildViewmodel);
+// Viewmodel slot 3 (pisau) & slot 4 (granat di tangan), prosedural ringan.
+function buildItemViewmodel(name){
+  const dark = new THREE.MeshLambertMaterial({color:0x23281f});
+  const steel = new THREE.MeshLambertMaterial({color:0xc9d2c0});
+  const lime = new THREE.MeshLambertMaterial({color:0xbcf96b});
+  const yellow = new THREE.MeshLambertMaterial({color:0xffd23f});
+  const green = new THREE.MeshLambertMaterial({color:0x2e6b1e});
+  const g = new THREE.Group();
+  if (name === 'Pisau'){
+    const blade = vbox(0.018,0.075,0.34,steel,0,0.02,-0.24);
+    blade.rotation.x = -0.06;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.038,0.11,4), steel);
+    tip.rotation.x = -Math.PI/2; tip.rotation.y = Math.PI/4;
+    tip.scale.set(0.28,1,1); tip.position.set(0,0.032,-0.455);
+    g.add(blade, tip, vbox(0.055,0.035,0.035,yellow,0,0,-0.055),
+          vbox(0.045,0.16,0.055,dark,0,-0.085,0.015,0.25),
+          vbox(0.05,0.025,0.06,lime,0,-0.165,0.035,0.25));
+    g.rotation.y = -0.12;
+  } else {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.105,14,12), green);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.105,0.022,8,20), yellow);
+    band.rotation.x = Math.PI/2;
+    const pin = vbox(0.04,0.08,0.04,yellow,0.035,0.125,0);
+    const lever = vbox(0.025,0.16,0.045,steel,0.085,0.045,0);
+    lever.rotation.z = -0.18;
+    g.add(body, band, pin, lever, vbox(0.07,0.05,0.07,dark,0,0.105,0));
+  }
+  g.traverse(o=>{ o.matrixAutoUpdate = false; o.updateMatrix(); });
+  g.visible = false;
+  gun.add(g);
+  gunVariants[name] = g;
+  return g;
+}
+buildItemViewmodel('Pisau');
+buildItemViewmodel('Granat');
+function refreshViewmodel(){
+  const item = slotItemName();
+  for (const [name, variant] of Object.entries(gunVariants)){
+    variant.visible = name === item;
+    const m = variant.userData.mag, base = variant.userData.magBase;
+    if (m && base){ m.position.y = base.y; m.position.z = base.z; m.rotation.x = base.rx; }
+  }
+}
+// Pose animasi reload prosedural dari progres 0..1 (mengikuti reloadTime
+// tiap senjata): miring -> magasin lama turun -> jeda -> magasin baru
+// naik masuk -> kokang -> kembali siap. Semua nilai 0 di luar reload.
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const seg = (p, a, b) => { const t = clamp01((p-a)/(b-a)); return t*t*(3-2*t); };
+function reloadPose(p, name){
+  if (p <= 0 || p >= 1) return {tilt:0, roll:0, yaw:0, drop:0, shift:0, magY:0, magZ:0, magRx:0};
+  const big = name === 'AWP' ? 1.25 : (name === 'Desert Eagle' ? 1.15 : 1);
+  const tiltIn = seg(p, 0.00, 0.18), tiltOut = seg(p, 0.88, 1.00);
+  const tilt = (tiltIn - tiltOut) * 0.52 * big;
+  const roll = (seg(p, 0.02, 0.22) - seg(p, 0.86, 1.00)) * 0.38 * big;
+  // magasin lama turun (0.18-0.42), hilang di bawah, yang baru naik (0.56-0.78)
+  let magY = 0, magRx = 0;
+  if (p < 0.56){
+    const t = seg(p, 0.18, 0.42);
+    magY = -0.42 * t; magRx = 0.5 * t;
+  } else {
+    const t = seg(p, 0.56, 0.78);
+    magY = -0.42 * (1-t); magRx = 0.5 * (1-t);
+  }
+  // kokang: sentakan kecil ke belakang/atas di 0.80-0.92
+  const cock = Math.sin(seg(p, 0.80, 0.92) * Math.PI);
+  return {
+    tilt: tilt + cock*0.10, roll,
+    yaw: (seg(p, 0.02, 0.22) - seg(p, 0.86, 1.00)) * 0.22,
+    drop: (tiltIn - tiltOut) * 0.07 - cock*0.02,
+    shift: cock * 0.035,
+    magY, magZ: magY * -0.25, magRx,
+  };
+}
+gun.position.set(0.26,-0.24,-0.55);
+camera.add(gun); scene.add(camera);
+const muzzle = new THREE.PointLight(0xffd23f, 0, 7);
+muzzle.position.set(0.26,-0.16,-1.1); camera.add(muzzle);
+
+// Gabung beberapa kotak jadi satu geometri (draw call lebih sedikit).
+// parts: [w,h,d,x,y,z][]
+function mergedBoxGeometry(parts){
+  const pos=[], nor=[], uv=[], idx=[];
+  let offset = 0;
+  for (const [w,h,d,x,y,z] of parts){
+    const g = new THREE.BoxGeometry(w,h,d);
+    g.translate(x,y,z);
+    pos.push(...g.attributes.position.array);
+    nor.push(...g.attributes.normal.array);
+    uv.push(...g.attributes.uv.array);
+    for (const i of g.index.array) idx.push(i+offset);
+    offset += g.attributes.position.count;
+    g.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor,3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// ---------- Bots ----------
+const spawnPoints = [
+  [-41.5,-41.5],[41.5,-41.5],[-41.5,41.5],[41.5,41.5],
+  [0,-24],[0,24],[-24,0],[24,0],[-14,-43],[14,43],[-43,14],[43,-14]
+];
+// Spawn per tim di sisi berlawanan: biru selatan (+Z), merah utara (-Z).
+const TEAM_SPAWNS = {
+  ally:  [[-36,41.5],[-18,43],[0,41.5],[18,43],[36,41.5],[-28,34],[28,34]],
+  enemy: [[-36,-41.5],[-18,-43],[0,-41.5],[18,-43],[36,-41.5],[-28,-34],[28,-34]],
+};
+// Geometri bot dipakai bersama semua bot; bagian sewarna digabung jadi
+// satu mesh: 4 mesh/bot (dulu 9), tetap ter-cull per bot oleh frustum.
+const botLegsGeo = new THREE.BoxGeometry(0.52,0.75,0.34);
+const botColorGeo = mergedBoxGeometry([
+  [0.62,0.72,0.4, 0,1.12,0],        // torso
+  [0.46,0.14,0.46, 0,1.98,0],       // cap
+  [0.18,0.66,0.2, -0.42,1.12,0],    // armL
+  [0.18,0.66,0.2, 0.42,1.12,0],     // armR
+]);
+const botHeadGeo = new THREE.BoxGeometry(0.4,0.42,0.4);
+const botDarkGeo = mergedBoxGeometry([
+  [0.09,0.11,0.62, 0.3,1.28,-0.4],  // gun
+  [0.07,0.07,0.02, -0.1,1.76,-0.21],// eyeL
+  [0.07,0.07,0.02, 0.1,1.76,-0.21], // eyeR
+]);
+const botDarkMat = new THREE.MeshLambertMaterial({color:0x23281f});
+const botSkinMat = new THREE.MeshLambertMaterial({color:0xf2c99a});
+function makeBot(i){
+  const g = new THREE.Group();
+  g.rotation.order = 'YXZ';   // pitch roboh mengikuti arah hadap bot
+  const team = i < 4 ? 'ally' : 'enemy';
+  const color = team === 'ally' ? 0x3f8fd2 : 0xd94f3d;
+  const mat = new THREE.MeshLambertMaterial({color});
+  const legs = new THREE.Mesh(botLegsGeo, botDarkMat); legs.position.y = 0.38;
+  const body = new THREE.Mesh(botColorGeo, mat);
+  const head = new THREE.Mesh(botHeadGeo, botSkinMat); head.position.y = 1.72;
+  const darkParts = new THREE.Mesh(botDarkGeo, botDarkMat);
+  for (const part of [body, head, darkParts]){
+    part.matrixAutoUpdate = false; part.updateMatrix();
+  }
+  g.add(legs,body,head,darkParts);
+  g.traverse(o=>{ o.userData.botIndex = i; });
+  const hitMeshes = [legs,body,head,darkParts];
+  scene.add(g);
+  return { i, team, modelIndex: team === 'ally' ? 1 : 0,
+           name: team === 'ally' ? ALLY_NAMES[i] : ENEMY_NAMES[i-4],
+           kills:0, deaths:0, headshots:0, pingBars: 3 + (i % 2),
+           group:g, hp:100, alive:true, foe:null,
+           pos:g.position, yaw:Math.random()*Math.PI*2, speed:4.6+Math.random()*1.4,
+           target:null, retarget:0, shootCd:1+Math.random(), respawnAt:0, lastShotAt:-99,
+           strafeDir:1, strafeT:0, bobPhase:Math.random()*10,
+           stuckT:0, detourT:0, detourDir:1, lastX:0, lastZ:0, avoidDir:0, avoidHold:0,
+           sees:false, losT:Math.random()*0.1, aiAcc:0, moveDir:new THREE.Vector3(),
+           hitMeshes, rig:null, fase:Math.random()*6.28, bobot:0, movedDist:0,
+           aimT:0, recoilT:0, flinchT:0, deathT:0, prevYaw:0, turnLean:0 };
+}
+const bots = Array.from({length:BOT_COUNT}, (_,i)=>makeBot(i));
+
+// Model prajurit GLB kiriman user: sekutu wanita biru, musuh pria merah.
+// Bot balok di atas adalah fallback sampai model termuat / bila gagal.
+// Clone berbagi geometri & material; animasi jalan prosedural di updateBot.
+const BOT_MODELS = ['assets/prajurit_pria_merah.glb', 'assets/prajurit_wanita_biru.glb'];
+{
+  const loader = new GLTFLoader();
+  BOT_MODELS.forEach((url, mi) => {
+    loader.load(url, gltf => {
+      for (const b of bots){
+        if (b.modelIndex !== mi) continue;
+        const model = gltf.scene.clone(true);   // geometri/material bersama
+        model.rotation.y = Math.PI;             // model menghadap +Z, bot -Z
+        const rig = { root:model };
+        for (const part of ['Pinggul','Badan','Kepala','PahaKiri','PahaKanan',
+                            'BetisKiri','BetisKanan','LenganKiri','LenganKanan',
+                            'LenganBawahKiri','LenganBawahKanan'])
+          rig[part] = model.getObjectByName(part);
+        // Cache node + tinggi awal pinggul untuk rumus animasi user;
+        // tidak ada getObjectByName per frame.
+        rig.tinggiAwal = rig.Pinggul ? rig.Pinggul.position.y : 0;
+        b.group.clear();
+        b.group.add(model);
+        b.hitMeshes.length = 0;
+        model.traverse(o => {
+          o.userData.botIndex = b.i;
+          if (o.isMesh) b.hitMeshes.push(o);    // frustum culling per bagian
+        });
+        b.rig = rig;
+      }
+    }, undefined, () => { /* gagal muat: bot balok tetap dipakai */ });
+  });
+}
+
+// ---------- Konfigurasi senjata (data multi-senjata) ----------
+// Damage text, fire rate, ammo, reload, spread, recoil, zoom scope,
+// suara, dan viewmodel semuanya membaca konfigurasi senjata aktif.
+const WEAPONS = {
+  'M4': {
+    name:'M4', damageBody:34, damageHeadshot:100,
+    fireInterval:0.115, magSize:30, reloadTime:1.5, switchTime:0.28,
+    spreadHip:0.013, spreadMove:0.020, spreadAir:0.032,
+    bloomPerShot:0.0075, bloomMax:0.045, adsSpreadFactor:0.12,
+    recoil:0.55, adsFov:54,
+    sound:{noiseDur:0.09,noiseVol:0.22,noiseFreq:2600,toneFreq:160,toneDur:0.07,toneVol:0.10,toneEnd:60},
+  },
+  'AK': {
+    name:'AK', damageBody:42, damageHeadshot:100,
+    fireInterval:0.145, magSize:30, reloadTime:1.8, switchTime:0.32,
+    spreadHip:0.018, spreadMove:0.028, spreadAir:0.040,
+    bloomPerShot:0.011, bloomMax:0.065, adsSpreadFactor:0.16,
+    recoil:0.82, adsFov:54,
+    sound:{noiseDur:0.12,noiseVol:0.27,noiseFreq:1900,toneFreq:125,toneDur:0.09,toneVol:0.13,toneEnd:48},
+  },
+  'MP7': {
+    name:'MP7', damageBody:21, damageHeadshot:55,
+    fireInterval:0.070, magSize:40, reloadTime:1.35, switchTime:0.24,
+    spreadHip:0.024, spreadMove:0.032, spreadAir:0.045,
+    bloomPerShot:0.006, bloomMax:0.060, adsSpreadFactor:0.22,
+    recoil:0.38, adsFov:58,
+    sound:{noiseDur:0.055,noiseVol:0.16,noiseFreq:3400,toneFreq:210,toneDur:0.045,toneVol:0.07,toneEnd:90},
+  },
+  'AWP': {
+    name:'AWP', damageBody:88, damageHeadshot:150,
+    fireInterval:1.35, magSize:5, reloadTime:2.6, switchTime:0.45,
+    spreadHip:0.035, spreadMove:0.040, spreadAir:0.060,
+    bloomPerShot:0.020, bloomMax:0.050, adsSpreadFactor:0.015,
+    recoil:1.0, adsFov:32,
+    sound:{noiseDur:0.20,noiseVol:0.34,noiseFreq:1100,toneFreq:95,toneDur:0.16,toneVol:0.16,toneEnd:35},
+  },
+  'Desert Eagle': {
+    name:'Desert Eagle', damageBody:52, damageHeadshot:100,
+    fireInterval:0.32, magSize:7, reloadTime:1.4, switchTime:0.16,
+    spreadHip:0.016, spreadMove:0.024, spreadAir:0.040,
+    bloomPerShot:0.014, bloomMax:0.050, adsSpreadFactor:0.18,
+    recoil:0.85, adsFov:56,
+    sound:{noiseDur:0.13,noiseVol:0.28,noiseFreq:1700,toneFreq:135,toneDur:0.10,toneVol:0.14,toneEnd:45},
+  },
+};
+const PRIMARY_WEAPONS = ['M4','AK','MP7','AWP'];
+const SECONDARY_WEAPON = 'Desert Eagle';
+const MELEE = { name:'Pisau', damage:55, range:2.35, cooldown:0.45, switchTime:0.20 };
+let primaryWeaponName = 'M4';
+let activeSlot = 'primary';                    // primary | secondary | melee | grenade
+let currentWeapon = WEAPONS[primaryWeaponName]; // senjata api terakhir (slot 1/2)
+let meleeSwingT = 0;                           // animasi ayun pisau 0..1
+let grenadeHeld = false, grenadeHoldT = 0;     // granat ditahan siap lempar
+function slotItemName(){
+  if (activeSlot === 'primary') return primaryWeaponName;
+  if (activeSlot === 'secondary') return SECONDARY_WEAPON;
+  if (activeSlot === 'melee') return MELEE.name;
+  return 'Granat';
+}
+const isFirearmSlot = () => activeSlot === 'primary' || activeSlot === 'secondary';
+function weaponDamage(headshot){
+  return headshot ? currentWeapon.damageHeadshot : currentWeapon.damageBody;
+}
+// Konfigurasi granat sebagai data, sejalan dengan WEAPONS.
+const GRENADE = {
+  name: 'Granat',
+  maxDamage: 88,        // damage di pusat ledakan
+  minDamage: 14,        // damage di tepi radius
+  radius: 6.5,          // radius ledakan (meter)
+  fuse: 1.6,            // detik sampai meledak
+  throwSpeed: 17.5,     // kecepatan lempar
+  upBoost: 2.4,         // dorongan ke atas agar melengkung enak
+  cooldown: 0.9,        // jeda antar-lemparan
+  countPerLife: 2,      // jumlah per respawn/ronde
+  restitution: 0.45,    // pantulan lantai/objek
+};
+
+// ---------- Player & state ----------
+const player = { pos:new THREE.Vector3(0,0,26), vel:new THREE.Vector3(), yaw:Math.PI,
+                 pitch:0, hp:100, alive:true, respawnAt:0,
+                 ammoByWeapon:Object.fromEntries(Object.values(WEAPONS).map(w=>[w.name,w.magSize])),
+                 reloadByWeapon:Object.fromEntries(Object.values(WEAPONS).map(w=>[w.name,0])),
+                 switchCd:0,
+                 lastHurt:-99, stepT:0, grenades:GRENADE.countPerLife, grenadeCd:0 };
+let state = 'menu';           // menu | playing | over
+let timeLeft = ROUND_TIME, shotsFired = 0, shotsHit = 0;
+// Skor berbasis tim agar mode berikutnya (mis. 5vs2) tinggal memakai
+// struktur yang sama: tambah anggota ke tim, skor tim yang bertambah.
+const TEAMS = {
+  ally:  { id:'ally',  label:'TIM KAMU',  score:0 },
+  enemy: { id:'enemy', label:'TIM MUSUH', score:0 },
+};
+const playerTeam = TEAMS.ally, enemyTeam = TEAMS.enemy;
+const playerStats = { kills:0, deaths:0, headshots:0 };
+function resetMatchScore(){
+  for (const team of Object.values(TEAMS)) team.score = 0;
+  playerStats.kills = 0; playerStats.deaths = 0; playerStats.headshots = 0;
+  for (const b of bots){ b.kills = 0; b.deaths = 0; b.headshots = 0; b.foe = null; }
+}
+function addTeamScore(team, amount = 1){ team.score += amount; }
+let elapsed = 0, firing = false, fireCd = 0, recoil = 0, bobT = 0;
+// Geseran jari di tombol tembak mobile (-1..1): kendali recoil/aim halus.
+const recoilStick = {x:0, y:0};
+let adsHeld = false, adsToggle = false, adsT = 0;      // ADS blend 0..1
+let bloom = 0, moveFactor = 0, airborne = false;       // spread inputs
+let crouchToggle = false, crouchT = 0;                 // jongkok blend 0..1
+const EYE_STAND = 1.62, EYE_CROUCH = 1.04;             // tinggi kamera
+const BODY_STAND = 1.8, BODY_CROUCH = 1.12;            // tinggi hitbox
+const eyeHeight = () => EYE_STAND + (EYE_CROUCH-EYE_STAND)*crouchT;
+const bodyHeight = () => BODY_STAND + (BODY_CROUCH-BODY_STAND)*crouchT;
+// Titik mata/badan pemain untuk LOS & damage bot/granat (ikut jongkok,
+// jadi berlindung di balik peti rendah 1,2 m benar-benar menghalangi).
+const playerEye = () => new THREE.Vector3(player.pos.x,
+  player.pos.y + 1.5 + (0.95-1.5)*crouchT, player.pos.z);
+const playerCenter = () => new THREE.Vector3(player.pos.x,
+  player.pos.y + 1.0 + (0.62-1.0)*crouchT, player.pos.z);
+let sens = parseFloat(localStorage.getItem('sigap-sens') || '1') || 1;
+const FOV_HIP = 78;
+function currentSpread(){
+  if (!isFirearmSlot()) return 0.004;
+  const w = currentWeapon;
+  let sp = w.spreadHip + moveFactor*w.spreadMove + (airborne ? w.spreadAir : 0) + bloom;
+  return sp * (1 - adsT*(1 - w.adsSpreadFactor)) * (1 - crouchT*0.35); // scope & jongkok: lebih akurat
+}
+const keys = {};
+const $ = id => document.getElementById(id);
+const activeAmmo = () => player.ammoByWeapon[currentWeapon.name];
+const activeReload = () => player.reloadByWeapon[currentWeapon.name];
+function resetWeaponState(){
+  for (const w of Object.values(WEAPONS)){
+    player.ammoByWeapon[w.name] = w.magSize;
+    player.reloadByWeapon[w.name] = 0;
+  }
+  activeSlot = 'primary';
+  currentWeapon = WEAPONS[primaryWeaponName];
+  player.switchCd = 0; bloom = 0;
+  grenadeHeld = false; grenadeHoldT = 0; meleeSwingT = 0;
+  refreshViewmodel();
+}
+function syncWeaponChoice(){
+  document.querySelectorAll('.weapon-choice').forEach(b=>
+    b.classList.toggle('selected', b.dataset.weapon === primaryWeaponName));
+}
+// T: hanya ganti senjata utama (loadout) saat menu/respawn, bukan di tengah hidup.
+function cyclePrimary(){
+  if (state === 'playing' && player.alive){
+    centerMsg('Ganti senjata utama saat respawn (T)');
+    return;
+  }
+  const i = PRIMARY_WEAPONS.indexOf(primaryWeaponName);
+  primaryWeaponName = PRIMARY_WEAPONS[(i+1) % PRIMARY_WEAPONS.length];
+  syncWeaponChoice();
+  if (activeSlot === 'primary') currentWeapon = WEAPONS[primaryWeaponName];
+  refreshViewmodel(); sfx.switchWeapon();
+  centerMsg('Senjata utama: ' + primaryWeaponName);
+  updateHUD();
+}
+function switchSlot(slot){
+  if (state !== 'playing' || !player.alive || player.switchCd > 0) return;
+  if (slot === activeSlot) return;
+  activeSlot = slot;
+  if (slot === 'primary') currentWeapon = WEAPONS[primaryWeaponName];
+  else if (slot === 'secondary') currentWeapon = WEAPONS[SECONDARY_WEAPON];
+  const sw = isFirearmSlot() ? currentWeapon.switchTime : 0.20;
+  player.switchCd = sw;
+  fireCd = Math.max(fireCd, sw);
+  firing = false; bloom = 0;
+  grenadeHeld = false; grenadeHoldT = 0;
+  adsHeld = false; adsToggle = false;
+  const ba = $('btn-aim'); if (ba) ba.classList.remove('on');
+  refreshViewmodel(); sfx.switchWeapon(); centerMsg(slotItemName()); updateHUD();
+}
+function randomSpawn(team){
+  const points = TEAM_SPAWNS[team] || spawnPoints;
+  // Pilih titik tim sendiri yang jauh dari musuh hidup terdekat (+acak),
+  // agar respawn tidak langsung di depan lawan.
+  let best = points[0], bestScore = -1;
+  for (const [x,z] of points){
+    let nearest = 999;
+    if (team === 'ally'){
+      for (const b of bots) if (b.alive && b.team === 'enemy')
+        nearest = Math.min(nearest, Math.hypot(x-b.pos.x, z-b.pos.z));
+    } else {
+      if (player.alive) nearest = Math.min(nearest, Math.hypot(x-player.pos.x, z-player.pos.z));
+      for (const b of bots) if (b.alive && b.team === 'ally')
+        nearest = Math.min(nearest, Math.hypot(x-b.pos.x, z-b.pos.z));
+    }
+    const score = Math.min(nearest, 70) + Math.random()*18;
+    if (score > bestScore){ bestScore = score; best = [x,z]; }
+  }
+  return best;
+}
+function respawnPlayer(){
+  const [x,z] = randomSpawn('ally');
+  player.pos.set(x,0,z); player.vel.set(0,0,0);
+  player.yaw = Math.atan2(-x,-z); player.pitch = 0;
+  player.hp = 100; player.alive = true; resetWeaponState();
+  player.grenades = GRENADE.countPerLife; player.grenadeCd = 0;
+  crouchT = 0; crouchToggle = false;
+  const bc = $('btn-crouch'); if (bc) bc.classList.remove('on');
+  gun.visible = true; sfx.respawn(); updateHUD();
+}
+function respawnBot(b){
+  const [x,z] = randomSpawn(b.team);
+  b.pos.set(x,0,z); b.hp = 100; b.alive = true; b.group.visible = true;
+  b.group.rotation.set(0, b.yaw, 0);
+  b.aimT = 0; b.recoilT = 0; b.flinchT = 0; b.deathT = 0; b.bobot = 0;
+  if (b.rig){
+    b.rig.root.position.y = 0;
+    if (b.rig.Pinggul) b.rig.Pinggul.position.y = b.rig.tinggiAwal;
+  }
+  b.foe = null; b.sees = false;
+  b.target = null; b.path = null; b.pathI = 0; b.shootCd = 1.2; b.stuckT = 0; b.detourT = 0; b.avoidDir = 0; b.avoidHold = 0;
+  b.lastX = b.pos.x; b.lastZ = b.pos.z;
+}
+function feed(html){
+  const el = document.createElement('div'); el.innerHTML = html;
+  const kf = $('killfeed'); kf.prepend(el);
+  while (kf.children.length > 5) kf.lastChild.remove();
+  setTimeout(()=>{ el.style.opacity = '0'; el.style.transition='opacity .5s';
+                    setTimeout(()=>el.remove(), 550); }, 3400);
+}
+let msgT = null;
+function centerMsg(text){
+  const el = $('center-msg'); el.textContent = text; el.style.opacity = '1';
+  clearTimeout(msgT); msgT = setTimeout(()=> el.style.opacity = '0', 1400);
+}
+function updateHUD(){
+  $('hpbar').style.width = Math.max(0,player.hp) + '%';
+  $('hpbar').style.background = player.hp > 45 ? '#bcf96b' : (player.hp > 22 ? '#ffd23f' : '#ff7a59');
+  $('hptext').textContent = Math.max(0,Math.ceil(player.hp)) + ' HP';
+  if (activeSlot === 'melee') $('ammo').innerHTML = '∞ <small>PISAU</small>';
+  else if (activeSlot === 'grenade')
+    $('ammo').innerHTML = player.grenades + ' <small>GRANAT</small>';
+  else $('ammo').innerHTML = activeReload() > 0 ? '··· <small>RELOAD</small>'
+                                             : activeAmmo() + ' <small>/ ∞</small>';
+  const slotNo = {primary:1, secondary:2, melee:3, grenade:4}[activeSlot];
+  const slotLabel = {primary:'UTAMA', secondary:'CADANGAN', melee:'MELEE', grenade:'GRANAT'}[activeSlot];
+  $('weapon').textContent = '[' + slotNo + '] ' + slotItemName() + ' · ' + slotLabel;
+  const mark = (n,label) => slotNo === n ? '<b>' + n + ' ' + label + '</b>' : n + ' ' + label;
+  $('slots-hud').innerHTML = [mark(1,primaryWeaponName), mark(2,'DEagle'),
+    mark(3,'Pisau'), mark(4,'Granat')].join(' · ');
+  for (let n=1;n<=4;n++){
+    const el = $('slot-'+n);
+    if (el) el.classList.toggle('on', slotNo === n);
+  }
+  const fireLabel = IS_TOUCH
+    ? (activeSlot === 'grenade' ? '✋' : activeSlot === 'melee' ? '⚔' : '◎')
+    : (activeSlot === 'grenade' ? 'LEMPAR'
+      : activeSlot === 'melee' ? 'AYUN' : 'TEMBAK');
+  const bf = document.querySelector('#btn-fire .fire-label'); if (bf) bf.textContent = fireLabel;
+  const bf2 = document.querySelector('#btn-fire2 .fire-label'); if (bf2) bf2.textContent = activeSlot === 'grenade' ? '✋' : '◎';
+  const gr = $('grenades');
+  gr.textContent = 'GRANAT ' + ('●'.repeat(player.grenades) || '—') + (IS_TOUCH ? '' : ' (4)');
+  gr.classList.toggle('empty', player.grenades <= 0);
+  $('score-ally').textContent = playerTeam.score;
+  $('score-enemy').textContent = enemyTeam.score;
+  $('stat-kills').textContent = playerStats.kills;
+  $('stat-deaths').textContent = playerStats.deaths;
+  $('stat-kd').textContent = (playerStats.kills / Math.max(1, playerStats.deaths)).toFixed(2);
+  $('stat-headshots').textContent = playerStats.headshots;
+  const t = Math.max(0, Math.ceil(timeLeft));
+  $('timer').textContent = Math.floor(t/60) + ':' + String(t%60).padStart(2,'0');
+  if (IS_TOUCH){
+    const mates = [{name:'Kamu', hp:player.hp, alive:player.alive}]
+      .concat(bots.filter(b=>b.team==='ally')
+        .map(b=>({name:b.name, hp:b.hp, alive:b.alive})));
+    $('teamlist').innerHTML = mates.map(m =>
+      '<div class="mate' + (m.alive ? '' : ' dead') + '"><i></i><span>' +
+      m.name + '</span><span class="bar"><b style="width:' +
+      Math.max(0, Math.min(100, m.hp)) + '%"></b></span></div>').join('');
+  }
+}
+
+// ---------- Collision ----------
+// Objek menghalangi bila rentang vertikalnya memotong badan (kaki..kepala).
+// Dulu objek top>2.6 dilewati total, jadi blok tengah/pilar/menara bisa ditembus.
+// Broadphase: collider dimasukkan ke sel grid 8m (diperluas 1m), query
+// titik hanya memeriksa collider di sel itu, bukan 400+ collider semua.
+let colliderGrid = null;
+function nearbyColliders(x, z){
+  if (!colliderGrid){
+    colliderGrid = new Map();
+    for (const c of colliders){
+      const x0 = Math.floor((c.minX-1)/8), x1 = Math.floor((c.maxX+1)/8);
+      const z0 = Math.floor((c.minZ-1)/8), z1 = Math.floor((c.maxZ+1)/8);
+      for (let gx=x0; gx<=x1; gx++) for (let gz=z0; gz<=z1; gz++){
+        const k = gx+','+gz;
+        let arr = colliderGrid.get(k);
+        if (!arr){ arr = []; colliderGrid.set(k, arr); }
+        arr.push(c);
+      }
+    }
+  }
+  return colliderGrid.get(Math.floor(x/8)+','+Math.floor(z/8)) || [];
+}
+function blocksBody(c, feetY, height = 1.8){
+  return feetY < c.top - 0.55 && feetY + height > c.bottom + 0.05;
+}
+function collide(pos, radius, height = 1.8){
+  pos.x = THREE.MathUtils.clamp(pos.x, -ARENA+radius, ARENA-radius);
+  pos.z = THREE.MathUtils.clamp(pos.z, -ARENA+radius, ARENA-radius);
+  for (let iter = 0; iter < 3; iter++){          // dorongan satu objek bisa masuk objek lain
+    for (const c of nearbyColliders(pos.x, pos.z)){
+      if (!blocksBody(c, pos.y, height)) continue; // di atas objek / objek di atas kepala
+      const nx = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
+      const nz = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
+      const dx = pos.x-nx, dz = pos.z-nz, d2 = dx*dx+dz*dz;
+      if (d2 < radius*radius){
+        if (d2 > 0.0001){
+          const d = Math.sqrt(d2);
+          pos.x = nx + dx/d*radius; pos.z = nz + dz/d*radius;   // slide menyusuri dinding
+        } else {
+          const pushL = pos.x-c.minX, pushR = c.maxX-pos.x,
+                pushB = pos.z-c.minZ, pushF = c.maxZ-pos.z;
+          const m = Math.min(pushL,pushR,pushB,pushF);
+          if (m===pushL) pos.x = c.minX-radius; else if (m===pushR) pos.x = c.maxX+radius;
+          else if (m===pushB) pos.z = c.minZ-radius; else pos.z = c.maxZ+radius;
+        }
+      }
+    }
+    pos.x = THREE.MathUtils.clamp(pos.x, -ARENA+radius, ARENA-radius);
+    pos.z = THREE.MathUtils.clamp(pos.z, -ARENA+radius, ARENA-radius);
+  }
+}
+// Boleh berdiri? Tidak bila ada objek menggantung yang memotong tinggi berdiri
+// di atas posisi pemain (jongkok di bawahnya tetap boleh).
+function headroomClear(pos, radius){
+  for (const c of nearbyColliders(pos.x, pos.z)){
+    if (c.bottom >= pos.y + BODY_STAND - 0.05) continue;   // di atas kepala berdiri
+    if (c.bottom <= pos.y + BODY_CROUCH + 0.05) continue;  // objek padat dari tanah, bukan gantungan
+    const nx = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
+    const nz = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
+    const dx = pos.x-nx, dz = pos.z-nz;
+    if (dx*dx + dz*dz < radius*radius) return false;
+  }
+  return true;
+}
+function groundHeight(pos){
+  let g = 0;
+  for (const c of nearbyColliders(pos.x, pos.z)){
+    if (c.top > pos.y + 0.55) continue;          // jangan teleport naik ke objek tinggi di samping
+    if (pos.x > c.minX-0.3 && pos.x < c.maxX+0.3 && pos.z > c.minZ-0.3 && pos.z < c.maxZ+0.3)
+      g = Math.max(g, c.top);
+  }
+  return g;
+}
+// Titik (x,z) terhalang objek pada ketinggian kaki feetY?
+function blockedAt(x, z, feetY, radius){
+  if (Math.abs(x) > ARENA-radius || Math.abs(z) > ARENA-radius) return true;
+  for (const c of nearbyColliders(x, z)){
+    if (!blocksBody(c, feetY)) continue;
+    const nx = THREE.MathUtils.clamp(x, c.minX, c.maxX);
+    const nz = THREE.MathUtils.clamp(z, c.minZ, c.maxZ);
+    const dx = x-nx, dz = z-nz;
+    if (dx*dx + dz*dz < radius*radius) return true;
+  }
+  return false;
+}
+// Belokkan arah gerak bot bila jalur di depan terhalang, pilih sisi yang
+// jalurnya bebas dan paling searah tujuan. Mengembalikan arah baru (unit).
+function steerAround(b, moveDir){
+  const probe = 1.35, r = 0.45;
+  const aheadX = b.pos.x + moveDir.x*probe, aheadZ = b.pos.z + moveDir.z*probe;
+  if (!blockedAt(aheadX, aheadZ, b.pos.y, r)){
+    if (b.avoidHold > 0 && --b.avoidHold <= 0) b.avoidDir = 0;
+    return moveDir;
+  }
+  const ox = moveDir.x, oz = moveDir.z;
+  // Sisi belok dipertahankan selama menghindar, biar tidak osilasi di sisi objek.
+  const sides = b.avoidDir ? [b.avoidDir, -b.avoidDir] : [1, -1];
+  for (const side of sides){
+    let bestX = 0, bestZ = 0, bestScore = -Infinity;
+    for (const deg of [30,55,80,90,120,170]){
+      const a = side*deg*Math.PI/180, cos = Math.cos(a), sin = Math.sin(a);
+      const dx = ox*cos - oz*sin, dz = ox*sin + oz*cos;
+      if (blockedAt(b.pos.x + dx*probe, b.pos.z + dz*probe, b.pos.y, r)) continue;
+      const score = dx*ox + dz*oz;
+      if (score > bestScore){ bestScore = score; bestX = dx; bestZ = dz; }
+    }
+    if (bestScore > -Infinity){
+      b.avoidDir = side; b.avoidHold = 90;
+      moveDir.set(bestX, 0, bestZ);
+      return moveDir;
+    }
+  }
+  b.avoidDir = 0; b.avoidHold = 0;
+  moveDir.set(-ox, 0, -oz);              // terkepung: mundur keluar
+  return moveDir;
+}
+const raycaster = new THREE.Raycaster();
+// Ray vs collider arena dihitung analitik (slab method) dari data collider,
+// bukan raycast mesh: jauh lebih murah dan tidak alokasi. Mengembalikan
+// jarak tabrakan terdekat, atau Infinity bila bersih sampai maxDist.
+function rayObstacleDistance(ox,oy,oz, dx,dy,dz, maxDist){
+  let best = Infinity;
+  // tanah y=0
+  if (dy < -1e-9){
+    const t = -oy/dy;
+    if (t >= 0 && t < best && t <= maxDist){
+      const hx = ox+dx*t, hz = oz+dz*t;
+      if (Math.abs(hx) <= ARENA+4 && Math.abs(hz) <= ARENA+4) best = t;
+    }
+  }
+  for (const c of colliders){
+    let tmin = 0, tmax = Math.min(maxDist, best);
+    // sumbu X
+    if (Math.abs(dx) < 1e-9){ if (ox < c.minX || ox > c.maxX) continue; }
+    else {
+      let t1 = (c.minX-ox)/dx, t2 = (c.maxX-ox)/dx;
+      if (t1 > t2){ const tmp=t1; t1=t2; t2=tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) continue;
+    }
+    // sumbu Y
+    if (Math.abs(dy) < 1e-9){ if (oy < c.bottom || oy > c.top) continue; }
+    else {
+      let t1 = (c.bottom-oy)/dy, t2 = (c.top-oy)/dy;
+      if (t1 > t2){ const tmp=t1; t1=t2; t2=tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) continue;
+    }
+    // sumbu Z
+    if (Math.abs(dz) < 1e-9){ if (oz < c.minZ || oz > c.maxZ) continue; }
+    else {
+      let t1 = (c.minZ-oz)/dz, t2 = (c.maxZ-oz)/dz;
+      if (t1 > t2){ const tmp=t1; t1=t2; t2=tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) continue;
+    }
+    if (tmin < best) best = tmin;
+  }
+  return best;
+}
+function losClearCoords(ox,oy,oz, tx,ty,tz){
+  const dx = tx-ox, dy = ty-oy, dz = tz-oz;
+  const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+  if (dist < 1e-6) return true;
+  const inv = 1/dist;
+  return rayObstacleDistance(ox,oy,oz, dx*inv,dy*inv,dz*inv, dist-0.4) === Infinity;
+}
+function losClear(from, to){
+  return losClearCoords(from.x,from.y,from.z, to.x,to.y,to.z);
+}
+// Titik akhir tracer dipotong objek pertama, biar tembakan tidak terlihat menembus cover.
+const clipPoint = new THREE.Vector3();
+function clipToObstacle(from, to){
+  const dx = to.x-from.x, dy = to.y-from.y, dz = to.z-from.z;
+  const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+  if (dist < 1e-6) return to;
+  const inv = 1/dist;
+  const hit = rayObstacleDistance(from.x,from.y,from.z, dx*inv,dy*inv,dz*inv, dist);
+  if (hit === Infinity) return to;
+  clipPoint.set(from.x+dx*inv*hit, from.y+dy*inv*hit, from.z+dz*inv*hit);
+  return clipPoint;
+}
+
+// ---------- Tracers (pool) ----------
+// Garis tracer dipakai ulang dari pool, tidak membuat geometri/material baru
+// tiap tembakan. Bounding sphere manual agar frustum culling tetap bekerja.
+const tracers = [];
+const tracerPool = [];
+const TRACER_MAX = 28;
+function makeTracer(){
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+  const line = new THREE.Line(geo,
+    new THREE.LineBasicMaterial({color:0xffd23f, transparent:true, opacity:0.9}));
+  line.visible = false;
+  scene.add(line);
+  return {line, life:0};
+}
+function tracer(from, to, color=0xffd23f){
+  let t = tracerPool.pop();
+  if (!t) t = tracers.length >= TRACER_MAX ? tracers.shift() : makeTracer();
+  const attr = t.line.geometry.attributes.position;
+  attr.array[0]=from.x; attr.array[1]=from.y; attr.array[2]=from.z;
+  attr.array[3]=to.x;   attr.array[4]=to.y;   attr.array[5]=to.z;
+  attr.needsUpdate = true;
+  const bs = t.line.geometry.boundingSphere;
+  bs.center.set((from.x+to.x)/2, (from.y+to.y)/2, (from.z+to.z)/2);
+  bs.radius = from.distanceTo(to)/2 + 0.1;
+  t.line.material.color.setHex(color);
+  t.line.material.opacity = 0.9;
+  t.line.visible = true;
+  t.life = 0.07;
+  tracers.push(t);
+}
+function updateTracers(dt){
+  for (let i=tracers.length-1;i>=0;i--){
+    const t = tracers[i];
+    t.life -= dt;
+    if (t.life <= 0){
+      t.line.visible = false;
+      tracers.splice(i,1);
+      tracerPool.push(t);
+    } else {
+      t.line.material.opacity = Math.max(0, t.life/0.07)*0.9;
+    }
+  }
+}
+
+// ---------- Damage text ----------
+// Angka damage melayang di posisi bot yang kena. Nilai dibaca dari
+// konfigurasi senjata aktif (weaponDamage), bukan hardcode. Tembakan cepat
+// ke bot yang sama digabung jadi satu angka; jumlah teks aktif dibatasi.
+const DMG_TEXT_MAX = 16, DMG_TEXT_LIFE = 0.85, DMG_MERGE_WINDOW = 0.3;
+const dmgTexts = [];        // entri aktif
+const dmgTextPool = [];     // elemen DOM bekas pakai
+const dmgLayer = $('dmgtexts');
+function dmgTextEl(){
+  if (dmgTextPool.length) return dmgTextPool.pop();
+  const el = document.createElement('div');
+  el.className = 'dmg-text';
+  dmgLayer.appendChild(el);
+  return el;
+}
+function renderDmgText(e){
+  e.el.textContent = Math.round(e.total) + (e.kill ? ' \u2620' : '');
+  e.el.className = 'dmg-text' + (e.headshot ? ' head' : '') + (e.kill ? ' kill' : '');
+}
+function spawnDamageText(bot, hitPoint, dmg, headshot, killed){
+  const now = performance.now()/1000;
+  // Gabung dengan teks aktif bot yang sama bila masih segar (anti-spam).
+  let e = dmgTexts.find(t => t.bot === bot && now - t.updatedAt <= DMG_MERGE_WINDOW && !t.kill);
+  if (e){
+    e.total += dmg;
+    e.headshot = e.headshot || headshot;
+    e.kill = killed;
+    e.updatedAt = now;
+    e.born = now;                       // umur segar lagi setelah digabung
+    e.popAt = now;
+    e.offsetY = hitPoint.y - bot.pos.y;
+    e.worldPos.copy(hitPoint);
+  } else {
+    if (dmgTexts.length >= DMG_TEXT_MAX) removeDmgText(dmgTexts[0]);
+    e = { el: dmgTextEl(), bot, total: dmg, headshot, kill: killed,
+          born: now, updatedAt: now, popAt: now,
+          worldPos: hitPoint.clone(),
+          offsetY: hitPoint.y - bot.pos.y,
+          driftX: (Math.random()-0.5)*0.5 };
+    dmgTexts.push(e);
+  }
+  renderDmgText(e);
+}
+function removeDmgText(e){
+  const i = dmgTexts.indexOf(e);
+  if (i >= 0) dmgTexts.splice(i, 1);
+  e.el.style.opacity = '0';
+  dmgTextPool.push(e.el);
+}
+function clearDamageTexts(){
+  while (dmgTexts.length) removeDmgText(dmgTexts[0]);
+}
+const dmgProj = new THREE.Vector3();
+const dmgCamDir = new THREE.Vector3();
+const dmgToText = new THREE.Vector3();
+function updateDamageTexts(){
+  if (!dmgTexts.length) return;
+  camera.getWorldDirection(dmgCamDir);
+  const now = performance.now()/1000;
+  for (let i = dmgTexts.length-1; i >= 0; i--){
+    const e = dmgTexts[i], age = now - e.born;
+    if (age >= DMG_TEXT_LIFE || state !== 'playing'){ removeDmgText(e); continue; }
+    if (e.bot.alive){                    // ikuti bot yang masih hidup
+      e.worldPos.set(e.bot.pos.x + e.driftX, e.bot.pos.y + e.offsetY, e.bot.pos.z);
+    }
+    dmgProj.copy(e.worldPos);
+    dmgProj.y += age * 1.05;             // melayang naik
+    // Di belakang kamera: sembunyikan sekali, jangan tulis DOM tiap frame.
+    dmgToText.copy(dmgProj).sub(camera.position);
+    if (dmgToText.dot(dmgCamDir) <= 0){
+      if (!e.hidden){ e.hidden = true; e.el.style.opacity = '0'; }
+      continue;
+    }
+    e.hidden = false;
+    dmgProj.project(camera);
+    if (dmgProj.z > 1 || dmgProj.z < -1){
+      if (!e.hidden){ e.hidden = true; e.el.style.opacity = '0'; }
+      continue;
+    }
+    const x = (dmgProj.x*0.5 + 0.5) * innerWidth;
+    const y = (-dmgProj.y*0.5 + 0.5) * innerHeight;
+    const fade = age > DMG_TEXT_LIFE*0.55
+      ? 1 - (age - DMG_TEXT_LIFE*0.55) / (DMG_TEXT_LIFE*0.45) : 1;
+    const popAge = now - e.popAt;
+    const pop = popAge < 0.13 ? 1 + (1 - popAge/0.13)*0.45 : 1;
+    e.el.style.opacity = String(Math.max(0, fade));
+    e.el.style.transform =
+      'translate(-50%,-50%) translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) +
+      'px) scale(' + pop.toFixed(3) + ')';
+  }
+}
+
+// ---------- Shooting ----------
+// Vektor dan daftar target dipakai ulang, tidak alokasi tiap tembakan.
+const shootDir = new THREE.Vector3();
+const shootFrom = new THREE.Vector3();
+const shootEnd = new THREE.Vector3();
+const shootTargets = [];
+function shoot(){
+  if (!isFirearmSlot() || !player.alive || activeReload() > 0 || player.switchCd > 0) return;
+  if (activeAmmo() <= 0){ sfx.empty(); startReload(); fireCd = 0.3; return; }
+  player.ammoByWeapon[currentWeapon.name]--; shotsFired++;
+  fireCd = currentWeapon.fireInterval; recoil = Math.min(1, recoil + currentWeapon.recoil);
+  bloom = Math.min(currentWeapon.bloomMax, bloom + currentWeapon.bloomPerShot);
+  sfx.shoot(currentWeapon); muzzle.intensity = currentWeapon.name === 'AWP' ? 22 : 14;
+  const dir = shootDir;
+  camera.getWorldDirection(dir);
+  const sp = currentSpread(), ang = Math.random()*Math.PI*2,
+        rad = sp*Math.sqrt(Math.random());
+  dir.x += Math.cos(ang)*rad; dir.y += Math.sin(ang)*rad;
+  dir.normalize();
+  // Bot: raycast mesh. Objek arena: analitik dari collider. Terdekat menang.
+  raycaster.set(camera.position, dir); raycaster.far = 175;
+  shootTargets.length = 0;
+  for (const b of bots) if (b.alive) for (const part of b.hitMeshes) shootTargets.push(part);
+  const hits = raycaster.intersectObjects(shootTargets, false);
+  const obstacleDist = rayObstacleDistance(
+    camera.position.x, camera.position.y, camera.position.z,
+    dir.x, dir.y, dir.z, 175);
+  shootFrom.set(0.26,-0.16,-1.05).applyMatrix4(camera.matrixWorld);
+  shootEnd.copy(camera.position).addScaledVector(dir, 120);
+  if (hits.length && hits[0].distance < obstacleDist){
+    const h = hits[0]; shootEnd.copy(h.point);
+    const bi = h.object.userData.botIndex;
+    if (bi !== undefined && bots[bi].alive && bots[bi].team === 'enemy'){
+      shotsHit++;
+      const headshot = h.point.y - bots[bi].pos.y > 1.45;
+      const dmg = weaponDamage(headshot);
+      const killed = damageBot(bots[bi], dmg, headshot, 'player');
+      spawnDamageText(bots[bi], h.point, dmg, headshot, killed);
+      const hm = $('hitmarker');
+      hm.style.opacity = '1';
+      hm.style.transform = 'translate(-50%,-50%) rotate(45deg) scale(' + (killed ? 1.5 : 1) + ')';
+      hm.style.setProperty('--hm', killed ? '#ff4030' : '#ffd23f');
+      setTimeout(()=> hm.style.opacity = '0', killed ? 220 : 90);
+      sfx.hit();
+    }
+  } else if (obstacleDist !== Infinity){
+    shootEnd.copy(camera.position).addScaledVector(dir, obstacleDist);
+  }
+  tracer(shootFrom, shootEnd);
+  if (activeAmmo() === 0) startReload();
+  updateHUD();
+}
+function meleeAttack(){
+  if (activeSlot !== 'melee' || !player.alive || player.switchCd > 0) return;
+  fireCd = MELEE.cooldown;
+  meleeSwingT = 1;
+  sfx.meleeSwing();
+  const dir = shootDir;
+  camera.getWorldDirection(dir);
+  let best = null, bestD = MELEE.range;
+  for (const b of bots){
+    if (!b.alive || b.team !== 'enemy') continue; // friendly fire mati
+    const dx = b.pos.x - player.pos.x, dz = b.pos.z - player.pos.z;
+    const dy = (b.pos.y + 1.05) - camera.position.y;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > bestD) continue;
+    const dot = (dx*dir.x + dy*dir.y + dz*dir.z) / Math.max(0.001, d);
+    if (dot < 0.45) continue;
+    const obstacle = rayObstacleDistance(camera.position.x, camera.position.y,
+      camera.position.z, dir.x, dir.y, dir.z, d);
+    if (obstacle < d - 0.25) continue;      // terhalang objek
+    best = b; bestD = d;
+  }
+  if (best){
+    shotsHit++;
+    const hitPoint = new THREE.Vector3(best.pos.x, best.pos.y + 1.15, best.pos.z);
+    const killed = damageBot(best, MELEE.damage, false, 'player');
+    spawnDamageText(best, hitPoint, MELEE.damage, false, killed);
+    const hm = $('hitmarker');
+    hm.style.opacity = '1';
+    hm.style.transform = 'translate(-50%,-50%) rotate(45deg) scale(' + (killed ? 1.5 : 1.15) + ')';
+    hm.style.setProperty('--hm', killed ? '#ff4030' : '#ffd23f');
+    setTimeout(()=> hm.style.opacity = '0', killed ? 220 : 110);
+    sfx.meleeHit();
+  }
+  updateHUD();
+}
+// Klik kiri / tombol aksi: tembak (senjata api), ayun (pisau),
+// tahan granat lalu lepas untuk melempar (slot granat).
+function primaryActionDown(){
+  if (state !== 'playing' || !player.alive) return;
+  if (activeSlot === 'grenade'){
+    if (player.switchCd > 0 || player.grenadeCd > 0) return;
+    if (player.grenades <= 0){ sfx.empty(); centerMsg('GRANAT HABIS'); return; }
+    grenadeHeld = true; grenadeHoldT = 0;
+    return;
+  }
+  firing = true;
+}
+function primaryActionUp(){
+  firing = false;
+  if (activeSlot === 'grenade' && grenadeHeld){
+    const power = 0.72 + Math.min(1, grenadeHoldT / 0.9) * 0.58;
+    grenadeHeld = false; grenadeHoldT = 0;
+    throwGrenade(power);
+  }
+}
+function damageBot(b, dmg, headshot, attacker = 'player'){  // returns true if killed
+  const attackerTeam = attacker === 'player' ? 'ally' : attacker.team;
+  if (!b.alive || attackerTeam === b.team) return false; // friendly fire mati
+  b.hp -= dmg;
+  b.flinchT = 1;                       // reaksi tersentak (animasi di updateBot)
+  if (b.hp <= 0){
+    b.alive = false; b.deathT = 0;     // roboh dulu, respawn menyusul
+    b.respawnAt = elapsed + 2.2;
+    b.deaths++; b.foe = null; b.sees = false;
+    addTeamScore(TEAMS[attackerTeam]);
+    const attackerName = attacker === 'player' ? 'Kamu' : attacker.name;
+    if (attacker === 'player'){
+      playerStats.kills++; if (headshot) playerStats.headshots++;
+      sfx.kill();
+      centerMsg(headshot ? 'HEADSHOT!' : 'MUSUH TUMBANG!');
+    } else {
+      attacker.kills++; if (headshot) attacker.headshots++;
+    }
+    const aColor = attackerTeam === 'ally' ? '#6bc5f9' : '#ff7a59';
+    const vColor = b.team === 'ally' ? '#6bc5f9' : '#ff7a59';
+    feed('<span style="color:' + aColor + '">' + attackerName + '</span> ▸ ' +
+         '<span style="color:' + vColor + '">' + b.name + '</span>' +
+         (headshot ? ' <span style="color:#ffd23f">HEADSHOT</span>' : ''));
+    updateHUD();
+    return true;
+  }
+  return false;
+}
+function startReload(){
+  if (!isFirearmSlot() || activeReload() > 0 || activeAmmo() === currentWeapon.magSize || !player.alive) return;
+  player.reloadByWeapon[currentWeapon.name] = currentWeapon.reloadTime;
+  sfx.reload(currentWeapon); updateHUD();
+}
+let dmgDirT = null;
+function hurtPlayer(dmg, fromName, fromPos, attackerBot = null){
+  if (fromPos){
+    const dx = fromPos.x - player.pos.x, dz = fromPos.z - player.pos.z;
+    const worldAng = Math.atan2(-dx, -dz);            // yaw toward attacker
+    const rel = angDiff(worldAng, player.yaw);        // 0 = ahead
+    const el = $('dmgdir');
+    el.style.transition = 'none';
+    el.style.transform = 'rotate(' + (-rel*180/Math.PI) + 'deg)';
+    el.style.opacity = '1';
+    clearTimeout(dmgDirT);
+    requestAnimationFrame(()=>{ el.style.transition = 'opacity .5s';
+      dmgDirT = setTimeout(()=> el.style.opacity = '0', 120); });
+  }
+  if (!player.alive || state !== 'playing') return;
+  player.hp -= dmg; player.lastHurt = elapsed;
+  $('damage').style.opacity = '1';
+  setTimeout(()=> $('damage').style.opacity = '0', 160);
+  sfx.hurt(); updateHUD();
+  if (player.hp <= 0){
+    player.alive = false; player.respawnAt = elapsed + 2.2; gun.visible = false;
+    firing = false; grenadeHeld = false; grenadeHoldT = 0; adsHeld = false; adsToggle = false;
+    const ba = $('btn-aim'); if (ba) ba.classList.remove('on');
+    crouchToggle = false;
+    const bc2 = $('btn-crouch'); if (bc2) bc2.classList.remove('on');
+    playerStats.deaths++;
+    if (attackerBot){ attackerBot.kills++; addTeamScore(enemyTeam); }
+    sfx.death();
+    feed('<span style="color:#ff7a59">' + fromName + '</span> ▸ Kamu');
+    centerMsg('KAMU TUMBANG — respawn…');
+    updateHUD();
+  }
+}
+
+
+// ---------- Granat ----------
+// Lempar searah pandangan, fisika gravitasi sederhana, memantul di
+// lantai/objek memakai collider arena, meledak oleh fuse atau sentuhan bot.
+// Damage area menurun dengan jarak dan terhalang cover (LOS dari titik ledakan).
+const grenades = [];        // granat aktif {mesh,pos,vel,fuse,bounces}
+const grenadePool = [];     // mesh granat bekas pakai
+const explosionFx = [];     // efek ledakan aktif
+const explosionPool = [];   // efek ledakan bekas pakai
+const grenadeGeo = new THREE.SphereGeometry(0.13, 12, 10);
+const grenadeBandGeo = new THREE.TorusGeometry(0.13, 0.028, 8, 18);
+const grenadePinGeo = new THREE.BoxGeometry(0.05,0.09,0.05);
+const grenadeMat = new THREE.MeshLambertMaterial({color:0x2e6b1e});
+const grenadeBandMat = new THREE.MeshLambertMaterial({color:0xffd23f});
+const grenadeDir = new THREE.Vector3();
+function grenadeMesh(){
+  let mesh = grenadePool.pop();
+  if (!mesh){
+    mesh = new THREE.Group();
+    const body = new THREE.Mesh(grenadeGeo, grenadeMat);
+    const band = new THREE.Mesh(grenadeBandGeo, grenadeBandMat);
+    band.rotation.x = Math.PI/2;
+    const pin = new THREE.Mesh(grenadePinGeo, grenadeBandMat);
+    pin.position.y = 0.15;
+    mesh.add(body, band, pin);
+    scene.add(mesh);
+  }
+  mesh.visible = true;
+  mesh.rotation.set(0,0,0);
+  return mesh;
+}
+function throwGrenade(power = 1){
+  if (state !== 'playing' || !player.alive) return;
+  if (player.grenadeCd > 0) return;
+  if (player.grenades <= 0){ sfx.empty(); centerMsg('GRANAT HABIS'); return; }
+  player.grenades--;
+  player.grenadeCd = GRENADE.cooldown;
+  const dir = grenadeDir;
+  camera.getWorldDirection(dir);
+  const mesh = grenadeMesh();
+  const pos = camera.position.clone().addScaledVector(dir, 0.65);
+  pos.y -= 0.08;
+  mesh.position.copy(pos);
+  const vel = dir.multiplyScalar(GRENADE.throwSpeed * power);
+  vel.y += GRENADE.upBoost * (0.7 + power*0.45);
+  vel.x += player.vel.x * 0.35; vel.z += player.vel.z * 0.35;
+  grenades.push({mesh, pos, vel, fuse:GRENADE.fuse, bounces:0});
+  sfx.throwNade();
+  updateHUD();
+}
+function clearGrenades(){
+  for (const g of grenades){ g.mesh.visible = false; grenadePool.push(g.mesh); }
+  grenades.length = 0;
+  for (const fx of explosionFx){ fx.group.visible = false; explosionPool.push(fx); }
+  explosionFx.length = 0;
+}
+// Pantulkan granat dari collider AABB (bola vs kotak).
+function bounceOffColliders(g){
+  const r = 0.13;
+  for (const c of colliders){
+    const nx = THREE.MathUtils.clamp(g.pos.x, c.minX, c.maxX);
+    const ny = THREE.MathUtils.clamp(g.pos.y, c.bottom, c.top);
+    const nz = THREE.MathUtils.clamp(g.pos.z, c.minZ, c.maxZ);
+    const dx = g.pos.x-nx, dy = g.pos.y-ny, dz = g.pos.z-nz;
+    const d2 = dx*dx + dy*dy + dz*dz;
+    if (d2 >= r*r) continue;
+    let nX, nY, nZ;
+    if (d2 > 0.000001){
+      const d = Math.sqrt(d2);
+      nX = dx/d; nY = dy/d; nZ = dz/d;
+      g.pos.set(nx + nX*r, ny + nY*r, nz + nZ*r);
+    } else {
+      // pusat bola di dalam kotak: keluar lewat sisi terdekat
+      const pens = [g.pos.x-c.minX, c.maxX-g.pos.x, g.pos.y-c.bottom,
+                    c.top-g.pos.y, g.pos.z-c.minZ, c.maxZ-g.pos.z];
+      let mi = 0;
+      for (let i=1;i<6;i++) if (pens[i] < pens[mi]) mi = i;
+      nX = mi===0 ? -1 : mi===1 ? 1 : 0;
+      nY = mi===2 ? -1 : mi===3 ? 1 : 0;
+      nZ = mi===4 ? -1 : mi===5 ? 1 : 0;
+      g.pos.x += nX*(pens[mi]+r);
+      g.pos.y += nY*(pens[mi]+r);
+      g.pos.z += nZ*(pens[mi]+r);
+    }
+    const vn = g.vel.x*nX + g.vel.y*nY + g.vel.z*nZ;
+    if (vn < 0){
+      const k = -(1 + GRENADE.restitution) * vn;
+      g.vel.x += nX*k; g.vel.y += nY*k; g.vel.z += nZ*k;
+      g.vel.multiplyScalar(0.82);              // gesekan saat memantul
+      if (Math.abs(vn) > 2.2 && g.bounces < 4) sfx.bounce();
+      g.bounces++;
+    }
+  }
+}
+function updateGrenades(dt){
+  for (let i = grenades.length-1; i >= 0; i--){
+    const g = grenades[i];
+    g.fuse -= dt;
+    // substep agar granat cepat tidak menembus objek tipis
+    const steps = Math.max(1, Math.ceil(g.vel.length()*dt / 0.12));
+    const sdt = dt/steps;
+    let touchedBot = false;
+    for (let st = 0; st < steps && !touchedBot; st++){
+      g.vel.y -= 20*sdt;                       // gravitasi
+      g.pos.addScaledVector(g.vel, sdt);
+      // lantai / permukaan objek
+      const ground = groundHeight(g.pos) + 0.13;
+      if (g.pos.y < ground){
+        g.pos.y = ground;
+        if (g.vel.y < -1.6){
+          g.vel.y = -g.vel.y * GRENADE.restitution;
+          g.vel.x *= 0.72; g.vel.z *= 0.72;
+          if (g.bounces < 4) sfx.bounce();
+          g.bounces++;
+        } else {
+          g.vel.y = 0;
+          g.vel.x *= Math.max(0, 1 - 6*sdt);   // menggelinding melambat
+          g.vel.z *= Math.max(0, 1 - 6*sdt);
+        }
+      }
+      // dinding arena
+      if (Math.abs(g.pos.x) > ARENA-0.13){
+        g.pos.x = Math.sign(g.pos.x)*(ARENA-0.13);
+        g.vel.x = -g.vel.x * GRENADE.restitution;
+      }
+      if (Math.abs(g.pos.z) > ARENA-0.13){
+        g.pos.z = Math.sign(g.pos.z)*(ARENA-0.13);
+        g.vel.z = -g.vel.z * GRENADE.restitution;
+      }
+      bounceOffColliders(g);
+      for (const b of bots){
+        if (!b.alive || b.team !== 'enemy') continue;
+        const dx = g.pos.x-b.pos.x, dy = g.pos.y-(b.pos.y+0.95), dz = g.pos.z-b.pos.z;
+        if (dx*dx + dy*dy + dz*dz < 0.78*0.78){ touchedBot = true; break; }
+      }
+    }
+    g.mesh.position.copy(g.pos);
+    g.mesh.rotation.x += dt*7; g.mesh.rotation.z += dt*5;
+    if (g.fuse <= 0 || touchedBot){
+      grenades.splice(i, 1);
+      g.mesh.visible = false;
+      grenadePool.push(g.mesh);
+      explodeGrenade(g.pos);
+    }
+  }
+  // efek ledakan: kilat + cincin + partikel instanced (1 draw call)
+  for (let i = explosionFx.length-1; i >= 0; i--){
+    const fx = explosionFx[i];
+    fx.life -= dt;
+    const t = 1 - Math.max(0, fx.life)/fx.maxLife;
+    fx.flash.scale.setScalar(0.6 + t*3.4);
+    fx.flash.material.opacity = 0.85*(1-t);
+    fx.ring.scale.setScalar(0.5 + t*GRENADE.radius);
+    fx.ring.material.opacity = 0.75*(1-t);
+    fx.particles.material.opacity = 1-t;
+    for (let j=0;j<fx.partCount;j++){
+      const o = j*3;
+      fx.partVel[o+1] -= 16*dt;
+      fx.partPos[o]   += fx.partVel[o]*dt;
+      fx.partPos[o+1] += fx.partVel[o+1]*dt;
+      fx.partPos[o+2] += fx.partVel[o+2]*dt;
+      fxDummy.position.set(fx.partPos[o], fx.partPos[o+1], fx.partPos[o+2]);
+      fxDummy.rotation.set(fx.partSpin[j]*t*3, fx.partSpin[j]*t*2.1, 0);
+      fxDummy.updateMatrix();
+      fx.particles.setMatrixAt(j, fxDummy.matrix);
+    }
+    fx.particles.instanceMatrix.needsUpdate = true;
+    if (fx.life <= 0){
+      fx.group.visible = false;
+      explosionFx.splice(i, 1);
+      explosionPool.push(fx);
+    }
+  }
+}
+const fxDummy = new THREE.Object3D();
+const fxLabel = new THREE.Vector3();
+const EXPLOSION_PARTS = 26;
+function makeExplosionFx(){
+  const group = new THREE.Group();
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.7, 14, 10),
+    new THREE.MeshBasicMaterial({color:0xffd23f, transparent:true, opacity:0.85}));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 36),
+    new THREE.MeshBasicMaterial({color:0xff7a59, transparent:true, opacity:0.75, side:THREE.DoubleSide}));
+  ring.rotation.x = -Math.PI/2;
+  const particles = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.13,0.13,0.13),
+    new THREE.MeshBasicMaterial({transparent:true, opacity:1}),
+    EXPLOSION_PARTS);
+  particles.frustumCulled = false;   // instance menyebar, sphere asal tidak mewakili
+  const cOrange = new THREE.Color(0xff7a59), cYellow = new THREE.Color(0xffd23f);
+  for (let i=0;i<EXPLOSION_PARTS;i++)
+    particles.setColorAt(i, i % 3 ? cOrange : cYellow);
+  if (particles.instanceColor) particles.instanceColor.needsUpdate = true;
+  const light = new THREE.PointLight(0xffa63f, 60, GRENADE.radius*2.6);
+  light.position.y = 0.6;
+  group.add(flash, ring, particles, light);
+  group.visible = false;
+  scene.add(group);
+  return {group, flash, ring, particles, light,
+          partCount: EXPLOSION_PARTS,
+          partPos: new Float32Array(EXPLOSION_PARTS*3),
+          partVel: new Float32Array(EXPLOSION_PARTS*3),
+          partSpin: new Float32Array(EXPLOSION_PARTS),
+          life:0, maxLife:0.55};
+}
+function explodeGrenade(pos){
+  sfx.explosion();
+  const fx = explosionPool.pop() || makeExplosionFx();
+  fx.group.position.copy(pos);
+  fx.group.visible = true;
+  fx.flash.scale.setScalar(0.6);
+  fx.flash.material.opacity = 0.85;
+  fx.ring.scale.setScalar(0.5);
+  fx.ring.material.opacity = 0.75;
+  fx.ring.position.y = -pos.y + 0.06;
+  fx.particles.material.opacity = 1;
+  fx.light.intensity = 60;
+  for (let i=0;i<fx.partCount;i++){
+    const o = i*3;
+    const a = Math.random()*Math.PI*2, up = Math.random()*6+2, sp = Math.random()*6+2;
+    fx.partPos[o]=0; fx.partPos[o+1]=0; fx.partPos[o+2]=0;
+    fx.partVel[o]=Math.cos(a)*sp; fx.partVel[o+1]=up; fx.partVel[o+2]=Math.sin(a)*sp;
+    fx.partSpin[i]=(Math.random()-0.5)*14;
+    fxDummy.position.set(0,0,0); fxDummy.rotation.set(0,0,0); fxDummy.updateMatrix();
+    fx.particles.setMatrixAt(i, fxDummy.matrix);
+  }
+  fx.particles.instanceMatrix.needsUpdate = true;
+  fx.life = fx.maxLife;
+  explosionFx.push(fx);
+
+  const blastDmg = dist => Math.round(
+    GRENADE.maxDamage + (GRENADE.minDamage - GRENADE.maxDamage) *
+    Math.pow(THREE.MathUtils.clamp(dist/GRENADE.radius, 0, 1), 1.25));
+  let hitAny = false;
+  for (const b of bots){
+    if (!b.alive || b.team !== 'enemy') continue; // granat tidak melukai sekutu
+    const cx = b.pos.x, cy = b.pos.y + 1.0, cz = b.pos.z;
+    const dx = pos.x-cx, dy = pos.y-cy, dz = pos.z-cz;
+    const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (dist > GRENADE.radius) continue;
+    if (!losClearCoords(pos.x,pos.y,pos.z, cx,cy,cz)) continue; // di balik cover: aman
+    const dmg = blastDmg(dist);
+    const killed = damageBot(b, dmg, false, 'player');
+    fxLabel.set(cx, cy + 0.85, cz);
+    spawnDamageText(b, fxLabel, dmg, false, killed);
+    hitAny = true;
+  }
+  if (hitAny){
+    const hm = $('hitmarker');
+    hm.style.opacity = '1';
+    hm.style.setProperty('--hm', '#ff7a59');
+    setTimeout(()=> hm.style.opacity = '0', 160);
+    sfx.hit();
+  }
+  // pemain juga kena granat sendiri bila terlalu dekat (adil)
+  if (player.alive){
+    const center = playerCenter();
+    const eye = playerEye();
+    const dist = pos.distanceTo(center);
+    if (dist <= GRENADE.radius && losClear(pos, eye)){
+      hurtPlayer(blastDmg(dist), 'Granatmu', pos);
+    }
+  }
+}
+
+
+// ---------- Navigasi bot (grid A*) ----------
+// Grid 2m di atas denah collider; bot patroli mengikuti jalur waypoint
+// melewati pintu/gang, bukan jalan lurus menabrak bangunan. Jalur dihitung
+// saat target patroli dipilih (beberapa detik sekali per bot), bukan per frame.
+const NAV_N = 48, NAV_MIN = -47, NAV_STEP = 2;
+let navBlocked = null;
+function buildNav(){
+  navBlocked = new Uint8Array(NAV_N*NAV_N);
+  for (let iz=0; iz<NAV_N; iz++) for (let ix=0; ix<NAV_N; ix++){
+    const x = NAV_MIN + ix*NAV_STEP, z = NAV_MIN + iz*NAV_STEP;
+    navBlocked[iz*NAV_N+ix] = blockedAt(x, z, 0, 0.55) ? 1 : 0;
+  }
+}
+function navNearest(x, z){
+  if (!navBlocked) buildNav();
+  let ix = Math.round((x-NAV_MIN)/NAV_STEP), iz = Math.round((z-NAV_MIN)/NAV_STEP);
+  ix = Math.max(0, Math.min(NAV_N-1, ix)); iz = Math.max(0, Math.min(NAV_N-1, iz));
+  if (!navBlocked[iz*NAV_N+ix]) return [ix, iz];
+  for (let r=1; r<NAV_N; r++)
+    for (let dz=-r; dz<=r; dz++) for (let dx=-r; dx<=r; dx++){
+      if (Math.max(Math.abs(dx),Math.abs(dz)) !== r) continue;
+      const nx = ix+dx, nz = iz+dz;
+      if (nx<0||nz<0||nx>=NAV_N||nz>=NAV_N) continue;
+      if (!navBlocked[nz*NAV_N+nx]) return [nx, nz];
+    }
+  return [ix, iz];
+}
+function segmentWalkable(x1, z1, x2, z2){
+  const dist = Math.hypot(x2-x1, z2-z1), steps = Math.max(1, Math.ceil(dist/0.5));
+  for (let i=1; i<steps; i++){
+    const t = i/steps;
+    if (blockedAt(x1+(x2-x1)*t, z1+(z2-z1)*t, 0, 0.65)) return false; // margin sudut
+  }
+  return true;
+}
+function findPath(sx, sz, tx, tz){
+  if (!navBlocked) buildNav();
+  const [six, siz] = navNearest(sx, sz), [tix, tiz] = navNearest(tx, tz);
+  const start = siz*NAV_N+six, goal = tiz*NAV_N+tix;
+  if (start === goal) return [[tx, tz]];
+  const gScore = new Float32Array(NAV_N*NAV_N).fill(Infinity);
+  const came = new Int32Array(NAV_N*NAV_N).fill(-1);
+  const closed = new Uint8Array(NAV_N*NAV_N);
+  const heap = [start], fScore = new Float32Array(NAV_N*NAV_N).fill(Infinity);
+  const heur = i => Math.hypot((i%NAV_N)-tix, Math.floor(i/NAV_N)-tiz);
+  gScore[start] = 0; fScore[start] = heur(start);
+  const heapPush = v => { heap.push(v); let i = heap.length-1;
+    while (i>0){ const par = (i-1)>>1; if (fScore[heap[par]] <= fScore[heap[i]]) break;
+      [heap[par],heap[i]] = [heap[i],heap[par]]; i = par; } };
+  const heapPop = () => { const top = heap[0], last = heap.pop();
+    if (heap.length){ heap[0] = last; let i = 0;
+      for (;;){ const l = i*2+1, r = l+1; let m = i;
+        if (l<heap.length && fScore[heap[l]] < fScore[heap[m]]) m = l;
+        if (r<heap.length && fScore[heap[r]] < fScore[heap[m]]) m = r;
+        if (m === i) break; [heap[m],heap[i]] = [heap[i],heap[m]]; i = m; } }
+    return top; };
+  let found = false;
+  while (heap.length){
+    const cur = heapPop();
+    if (cur === goal){ found = true; break; }
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    const cx = cur%NAV_N, cz = Math.floor(cur/NAV_N);
+    for (let dz=-1; dz<=1; dz++) for (let dx=-1; dx<=1; dx++){
+      if (!dx && !dz) continue;
+      const nx = cx+dx, nz = cz+dz;
+      if (nx<0||nz<0||nx>=NAV_N||nz>=NAV_N) continue;
+      const ni = nz*NAV_N+nx;
+      if (navBlocked[ni] || closed[ni]) continue;
+      if (dx && dz && (navBlocked[cz*NAV_N+nx] || navBlocked[nz*NAV_N+cx])) continue; // jangan potong sudut
+      // semua langkah harus bebas collider: dinding tipis/jendela bisa
+      // lolos dari cek node saja karena kedua node di sisinya bebas
+      if (!segmentWalkable(NAV_MIN+cx*NAV_STEP, NAV_MIN+cz*NAV_STEP,
+                           NAV_MIN+nx*NAV_STEP, NAV_MIN+nz*NAV_STEP)) continue;
+      const ng = gScore[cur] + (dx && dz ? 1.4142 : 1);
+      if (ng < gScore[ni]){ gScore[ni] = ng; came[ni] = cur; fScore[ni] = ng + heur(ni); heapPush(ni); }
+    }
+  }
+  if (!found) return null;
+  const nodes = [];
+  for (let cur = goal; cur !== -1; cur = came[cur])
+    nodes.push([NAV_MIN + (cur%NAV_N)*NAV_STEP, NAV_MIN + Math.floor(cur/NAV_N)*NAV_STEP]);
+  nodes.reverse();
+  // target persis hanya bila segmen terakhir bebas; kalau tidak, jalur
+  // berhenti di node terdekat (cukup dekat untuk target patroli)
+  const lastNode = nodes[nodes.length-1];
+  if (segmentWalkable(lastNode[0], lastNode[1], tx, tz)) nodes.push([tx, tz]);
+  // haluskan: lompat ke waypoint terjauh yang jalurnya bebas
+  const path = [];
+  let ax = sx, az = sz, i = 0;
+  while (i < nodes.length){
+    let j = nodes.length-1;
+    while (j > i && !segmentWalkable(ax, az, nodes[j][0], nodes[j][1])) j--;
+    path.push(nodes[j]); ax = nodes[j][0]; az = nodes[j][1]; i = j+1;
+  }
+  return path;
+}
+
+// ---------- Bot AI ----------
+// Tanpa alokasi vektor per frame. Cek line-of-sight dibatasi frekuensinya
+// (hasil di-cache belasan ms), bot jauh yang tidak melihat pemain
+// diupdate 30x/detik, bukan tiap frame.
+const botFrom = new THREE.Vector3();
+const botTarget = new THREE.Vector3();
+function updateBot(b, dt){
+  if (!b.alive){
+    // Roboh sederhana: jatuh ke belakang 0,55 dtk, tergeletak, lalu
+    // tenggelam sesaat sebelum respawn. Tanpa aset/partikel baru.
+    b.deathT += dt;
+    const fallT = Math.min(1, b.deathT / 0.55);
+    const fall = 1 - Math.pow(1 - fallT, 3);          // ease-out
+    b.group.rotation.x = -1.5 * fall;
+    if (b.deathT > 1.6) b.pos.y -= dt * 0.9;          // tenggelam sebelum respawn
+    if (b.rig){
+      const r = b.rig;
+      if (r.LenganKiri)  r.LenganKiri.rotation.x  = -0.5 * fall;
+      if (r.LenganKanan) r.LenganKanan.rotation.x = -0.9 * fall;
+      if (r.PahaKiri)    r.PahaKiri.rotation.x    =  0.25 * fall;
+      if (r.PahaKanan)   r.PahaKanan.rotation.x   = -0.15 * fall;
+      if (r.Badan)       r.Badan.rotation.x       =  0.1 * fall;
+    }
+    if (elapsed >= b.respawnAt && state === 'playing') respawnBot(b);
+    return;
+  }
+  // Target tim lawan terdekat yang terlihat. Cek LOS dibatasi frekuensinya
+  // dan hanya kandidat terdekat, agar 9 bot tetap ringan.
+  const distPlayer = Math.hypot(player.pos.x-b.pos.x, player.pos.z-b.pos.z);
+  if (distPlayer > 38 && !b.sees){
+    b.aiAcc += dt;
+    if (b.aiAcc < 1/30) return;
+    dt = b.aiAcc; b.aiAcc = 0;
+  } else b.aiAcc = 0;
+  b.group.position.y *= 0.7;
+  b.losT -= dt;
+  if (b.losT <= 0){
+    const candidates = [];
+    if (b.team === 'enemy' && player.alive)
+      candidates.push({foe:'player', x:player.pos.x, y:player.pos.y+eyeHeight(), z:player.pos.z,
+                       d:distPlayer});
+    for (const o of bots){
+      if (!o.alive || o.team === b.team) continue;
+      const d = Math.hypot(o.pos.x-b.pos.x, o.pos.z-b.pos.z);
+      if (d < 46) candidates.push({foe:o, x:o.pos.x, y:o.pos.y+1.55, z:o.pos.z, d});
+    }
+    candidates.sort((a,c)=>a.d-c.d);
+    b.foe = null; b.sees = false;
+    for (let i=0;i<Math.min(4,candidates.length);i++){
+      const c = candidates[i];
+      if (c.d >= 46) continue;
+      if (losClearCoords(b.pos.x,b.pos.y+1.6,b.pos.z,c.x,c.y,c.z)){
+        b.foe = c.foe; b.sees = true; break;
+      }
+    }
+    b.losT = (candidates[0] && candidates[0].d < 18) ? 0.06 : 0.14;
+  }
+  if (b.foe === 'player' && !player.alive){ b.foe = null; b.sees = false; }
+  if (b.foe && b.foe !== 'player' && !b.foe.alive){ b.foe = null; b.sees = false; }
+  const foeIsPlayer = b.foe === 'player';
+  const foePos = foeIsPlayer ? player.pos : (b.foe ? b.foe.pos : null);
+  const eyePY = foeIsPlayer ? player.pos.y + eyeHeight()
+                            : (foePos ? foePos.y + 1.55 : 0);
+  const toPX = foePos ? foePos.x - b.pos.x : 0;
+  const toPZ = foePos ? foePos.z - b.pos.z : 0;
+  const distP = foePos ? Math.sqrt(toPX*toPX + toPZ*toPZ) : Infinity;
+  if (!foePos || distP >= 48) b.sees = false;
+  const sees = b.sees && !!foePos;
+  if (sees) b.pathGoal = null;
+  const moveDir = b.moveDir;
+  let hasMove = false;
+
+  if (sees){
+    const wantYaw = Math.atan2(-toPX, -toPZ);
+    b.yaw += angDiff(wantYaw, b.yaw) * Math.min(1, dt*7);
+    b.strafeT -= dt;
+    if (b.strafeT <= 0){ b.strafeT = 0.8+Math.random()*1.1; b.strafeDir *= -1; }
+    const inv = distP > 0.001 ? 1/distP : 0;
+    const fwdX = toPX*inv, fwdZ = toPZ*inv;
+    const sideK = b.strafeDir*0.75;
+    const fwdK = distP > 15 ? 1 : (distP < 7 ? -0.7 : 0);
+    moveDir.set(fwdX*fwdK - fwdZ*sideK, 0, fwdZ*fwdK + fwdX*sideK);
+    if (moveDir.lengthSq() > 0.0001){ moveDir.normalize(); hasMove = true; }
+    b.shootCd -= dt;
+    if (b.shootCd <= 0){
+      b.shootCd = 0.42 + Math.random()*0.35;
+      b.lastShotAt = elapsed;
+      const crouchK = foeIsPlayer ? (1 - crouchT*0.25) : 1;
+      const hitChance = THREE.MathUtils.clamp(0.62 - distP*0.011, 0.14, 0.55) * crouchK;
+      botFrom.set(b.pos.x, b.pos.y+1.3, b.pos.z);
+      const tracerColor = b.team === 'ally' ? 0x6bc5f9 : 0xff7a59;
+      if (!losClearCoords(botFrom.x,botFrom.y,botFrom.z, foePos.x,eyePY,foePos.z)){
+        // tertutup objek: jangan menembak menembus cover
+      } else if (Math.random() < hitChance){
+        b.recoilT = 1;
+        botTarget.set(foePos.x+(Math.random()-0.5)*0.3,
+                      eyePY+(Math.random()-0.5)*0.3, foePos.z);
+        tracer(botFrom, botTarget, tracerColor);
+        const dmg = 7 + Math.random()*6;
+        if (foeIsPlayer) hurtPlayer(dmg, b.name, b.pos, b);
+        else damageBot(b.foe, dmg, false, b);
+      } else {
+        b.recoilT = 1;
+        botTarget.set(foePos.x+(Math.random()-0.5)*3.2,
+                      eyePY+(Math.random()-0.5)*1.6,
+                      foePos.z+(Math.random()-0.5)*3.2);
+        tracer(botFrom, clipToObstacle(botFrom, botTarget), tracerColor);
+      }
+      if (distPlayer < 40) sfx.botShoot();
+    }
+  } else {
+    b.retarget -= dt;
+    const reached = b.target &&
+      Math.hypot(b.target[0]-b.pos.x, b.target[1]-b.pos.z) < 2.5;
+    if (!b.target || b.retarget <= 0 || reached || !b.path){
+      for (let tries = 0; tries < 12; tries++){
+        const tx = (Math.random()*2-1)*(ARENA-5);
+        const tz = b.team === 'ally' ? -43 + Math.random()*53 : -10 + Math.random()*53;
+        if (blockedAt(tx, tz, 0, 0.9)) continue;  // target jangan di dalam objek
+        const path = findPath(b.pos.x, b.pos.z, tx, tz);
+        if (!path) continue;
+        b.target = [tx, tz]; b.path = path; b.pathI = 0; b.repathCount = 0;
+        break;
+      }
+      b.retarget = 14 + Math.random()*10;   // map besar: beri waktu menempuh jalur
+    }
+    // ikuti waypoint jalur; waypoint terakhir adalah target patroli
+    let wp = b.path && b.path[b.pathI];
+    while (wp && Math.hypot(wp[0]-b.pos.x, wp[1]-b.pos.z) < 1.3){
+      // jangan pindah waypoint sebelum benar-benar keluar pintu/sudut:
+      // segmen ke waypoint berikutnya harus bebas, atau sudah sangat dekat
+      const next = b.path[b.pathI+1];
+      if (next && Math.hypot(wp[0]-b.pos.x, wp[1]-b.pos.z) > 0.7 &&
+          !segmentWalkable(b.pos.x, b.pos.z, next[0], next[1])) break;
+      b.pathI++; wp = b.path[b.pathI];
+    }
+    const goal = wp || b.target;
+    b.pathGoal = goal;
+    if (goal){
+      // progres ke waypoint: meluncur di sepanjang dinding tetap bergerak
+      // tapi tidak maju; 2 detik tanpa perbaikan -> hitung ulang jalur
+      const gd = Math.hypot(goal[0]-b.pos.x, goal[1]-b.pos.z);
+      if (b.wpIndex !== b.pathI){ b.wpIndex = b.pathI; b.wpBest = gd; b.wpStuckT = 0; }
+      else if (gd < b.wpBest - 0.2){ b.wpBest = gd; b.wpStuckT = 0; }
+      else if ((b.wpStuckT = (b.wpStuckT || 0) + dt) > 2 && b.target){
+        b.wpStuckT = 0; b.wpBest = Infinity; b.wpIndex = -1;
+        // berulang kali tersangkut ke target yang sama: ganti target patroli
+        if ((b.repathCount = (b.repathCount || 0) + 1) > 2){
+          b.target = null; b.path = null; b.retarget = 0;
+        } else {
+          const repath = findPath(b.pos.x, b.pos.z, b.target[0], b.target[1]);
+          if (repath){ b.path = repath; b.pathI = 0; }
+          else { b.target = null; b.path = null; }
+        }
+      }
+      const toX = goal[0]-b.pos.x, toZ = goal[1]-b.pos.z;
+      const wantYaw = Math.atan2(-toX, -toZ);
+      b.yaw += angDiff(wantYaw, b.yaw) * Math.min(1, dt*4);
+      const len = Math.sqrt(toX*toX + toZ*toZ);
+      if (len > 0.001){ moveDir.set(toX/len, 0, toZ/len); hasMove = true; }
+    }
+  }
+  if (hasMove){
+    // Jalur patroli yang segmennya bebas tidak perlu steering penghindar;
+    // steering di situ justru membuat bot menyimpang dari waypoint.
+    const onPath = b.pathGoal &&
+      segmentWalkable(b.pos.x, b.pos.z, b.pathGoal[0], b.pathGoal[1]);
+    if (!onPath) steerAround(b, moveDir);
+    if (b.detourT > 0){                          // lagi memutar keluar dari sudut
+      b.detourT -= dt;
+      const dx = -moveDir.z*b.detourDir, dz = moveDir.x*b.detourDir;
+      moveDir.set(dx, 0, dz);
+      steerAround(b, moveDir);
+    }
+    const beforeX = b.pos.x, beforeZ = b.pos.z;
+    b.pos.addScaledVector(moveDir, b.speed * dt);
+    collide(b.pos, 0.45);
+    // nyangkut? gerak nyata jauh lebih kecil dari yang dimaksud
+    const moved = Math.hypot(b.pos.x-beforeX, b.pos.z-beforeZ);
+    if (moved < b.speed*dt*0.3){
+      b.stuckT += dt;
+      if (b.stuckT > 0.45 && b.detourT <= 0){
+        b.stuckT = 0; b.detourT = 0.8;
+        b.detourDir = Math.random() < 0.5 ? 1 : -1;
+        if (b.target){                            // hitung ulang jalur dari posisi sekarang
+          const repath = findPath(b.pos.x, b.pos.z, b.target[0], b.target[1]);
+          if (repath){ b.path = repath; b.pathI = 0; }
+          else { b.target = null; b.path = null; }
+        }
+      }
+    } else b.stuckT = 0;
+    b.bobPhase += dt*9;
+    b.movedDist = moved;
+    if (!b.rig && b.group.children[0])
+      b.group.children[0].position.y = 0.38 + Math.abs(Math.sin(b.bobPhase))*0.07;
+  } else {
+    b.movedDist = 0;
+    collide(b.pos, 0.45);
+  }
+  b.pos.y = groundHeight(b.pos);
+  b.group.rotation.y = b.yaw;
+  // Animasi prosedural model GLB: siklus jalan mengikuti kecepatan
+  // nyata, lengan aim saat melihat pemain, recoil tembakan, flinch
+  // kena tembak, napas idle. Node yang ada saja, tanpa aset baru.
+  b.aimT += ((sees ? 1 : 0) - b.aimT) * Math.min(1, dt*6);
+  b.recoilT = Math.max(0, b.recoilT - dt*6);
+  b.flinchT = Math.max(0, b.flinchT - dt*4.5);
+  const yawRate = dt > 0 ? angDiff(b.yaw, b.prevYaw) / dt : 0;
+  b.prevYaw = b.yaw;
+  b.turnLean += (THREE.MathUtils.clamp(-yawRate*0.05, -0.16, 0.16) - b.turnLean)
+    * Math.min(1, dt*6);
+  if (b.rig){
+    // Rumus animasi gerakan karakter dari user, per bot: fase mengikuti
+    // jarak nyata (kaki tidak meluncur), bobot transisi diam <-> lari.
+    // Referensi node sudah di-cache di b.rig saat model dimuat.
+    const kecepatan = dt > 0 ? b.movedDist / dt : 0;   // meter/detik
+    b.fase += kecepatan * dt * (Math.PI * 2 / 1.5);
+    const target = Math.min(kecepatan / 4, 1);
+    b.bobot += (target - b.bobot) * Math.min(dt * 10, 1);
+    const fase = b.fase, bobot = b.bobot;
+    const r = b.rig, aim = b.aimT, fl = b.flinchT, rec = b.recoilT;
+    for (const [sisi, geser] of [['Kiri', 0], ['Kanan', Math.PI]]){
+      const p = fase + geser;
+      const paha = r['Paha' + sisi], betis = r['Betis' + sisi];
+      const lengan = r['Lengan' + sisi], lenganBawah = r['LenganBawah' + sisi];
+      if (paha)  paha.rotation.x  = -Math.sin(p) * 0.7 * bobot;
+      if (betis) betis.rotation.x = (0.1 + Math.max(0, Math.cos(p)) * 1.2) * bobot;
+      // Lengan: rumus jalan user, beralih halus ke pose aim dua tangan
+      // saat bot melihat/menembak pemain; recoil + flinch ditambahkan.
+      const aimX = sisi === 'Kiri' ? -1.02 : -1.28;
+      const aimBawahX = sisi === 'Kiri' ? -0.55 : -0.18;
+      if (lengan){
+        lengan.rotation.x = (Math.sin(p) * 0.5 * bobot) * (1 - aim)
+          + aimX * aim - rec * (sisi === 'Kiri' ? 0.10 : 0.13) - fl * 0.4;
+        lengan.rotation.z = (sisi === 'Kiri' ? -0.20 : 0.14) * aim;
+      }
+      if (lenganBawah)
+        lenganBawah.rotation.x = (-0.6 * bobot) * (1 - aim)
+          + aimBawahX * aim - fl * 0.3;
+    }
+    if (r.Pinggul){
+      r.Pinggul.position.y = r.tinggiAwal
+        + Math.abs(Math.cos(fase)) * 0.04 * bobot;
+      r.Pinggul.rotation.set(0, 0, 0);
+    }
+    // Badan: rumus user (condong + bahu memutar), ditambah aim/recoil/
+    // flinch/napas idle dan turn lean pada sumbu yang tidak bertabrakan.
+    const lean = 0.12 * bobot + aim * 0.05 - rec * 0.05 - fl * 0.22
+      + Math.sin(elapsed * 2 + b.i * 1.7) * 0.015 * (1 - bobot);
+    const sway = Math.sin(fase) * 0.055 * bobot;
+    if (r.Badan){
+      r.Badan.rotation.x = lean;
+      r.Badan.rotation.y = Math.sin(fase) * 0.1 * bobot;
+      r.Badan.rotation.z = sway + b.turnLean;
+    }
+    // Kepala menstabilkan diri melawan gerakan badan.
+    if (r.Kepala){
+      r.Kepala.rotation.x = -lean * 0.65 + fl * 0.25;
+      r.Kepala.rotation.z = -(sway + b.turnLean) * 0.6;
+      r.Kepala.rotation.y = aim * 0.05;
+    }
+    r.root.position.y = -fl * 0.04;
+  }
+}
+function angDiff(a, b){
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI*2;
+  while (d < -Math.PI) d += Math.PI*2;
+  return d;
+}
+
+// ---------- Input: PC ----------
+addEventListener('keydown', e=>{
+  keys[e.code] = true;
+  if ((e.code === 'ControlLeft' || e.code === 'ControlRight') && state === 'playing')
+    e.preventDefault();
+  if (e.code === 'KeyR') startReload();
+  if (e.code === 'KeyG' && !e.repeat) switchSlot('grenade');
+  if (e.code === 'KeyT' && !e.repeat) cyclePrimary();
+  if (!e.repeat){
+    if (e.code === 'Digit1' || e.code === 'Numpad1') switchSlot('primary');
+    if (e.code === 'Digit2' || e.code === 'Numpad2') switchSlot('secondary');
+    if (e.code === 'Digit3' || e.code === 'Numpad3') switchSlot('melee');
+    if (e.code === 'Digit4' || e.code === 'Numpad4') switchSlot('grenade');
+  }
+  if (e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', e=> keys[e.code] = false);
+document.addEventListener('mousemove', e=>{
+  if (state !== 'playing' || document.pointerLockElement !== renderer.domElement) return;
+  const s = 0.0021 * sens * (1 - adsT*0.45);        // ADS lebih lambat & presisi
+  player.yaw -= e.movementX * s;
+  player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY*s, -1.45, 1.45);
+});
+document.addEventListener('contextmenu', e=> e.preventDefault());
+document.addEventListener('mousedown', e=>{
+  if (state !== 'playing') return;
+  if (!IS_TOUCH && document.pointerLockElement !== renderer.domElement) return;
+  if (e.button === 0) primaryActionDown();
+  if (e.button === 2 && isFirearmSlot()) adsHeld = true;
+});
+document.addEventListener('mouseup', e=>{
+  if (e.button === 0) primaryActionUp();
+  if (e.button === 2) adsHeld = false;
+});
+document.addEventListener('pointerlockchange', ()=>{
+  if (!IS_TOUCH && state === 'playing' && document.pointerLockElement !== renderer.domElement){
+    // Esc pressed: back to menu (round state kept simple: end to menu)
+    state = 'menu'; firing = false; grenadeHeld = false; grenadeHoldT = 0; adsHeld = false; crouchToggle = false;
+    const bc4 = $('btn-crouch'); if (bc4) bc4.classList.remove('on');
+    document.body.classList.remove('playing');
+    $('menu').classList.remove('hidden');
+    document.querySelector('#menu .play').textContent = 'MAIN LAGI';
+  }
+});
+
+// ---------- Input: touch ----------
+const touchMove = {x:0, y:0};
+(function touchControls(){
+  if (!IS_TOUCH) return;
+  const base = $('stick-base'), knob = $('stick-knob');
+  let stickId = null, lookId = null, lookLast = null;
+  // Tombol tembak = trigger + joystick recoil: tiap jari dilacak sendiri
+  // (multi-touch bareng joystick gerak & geser aim tetap jalan).
+  const fireTouches = new Map();   // identifier -> {knob,cx,cy,max,x,y}
+  const syncRecoilStick = ()=>{
+    let x = 0, y = 0;
+    for (const f of fireTouches.values()){ x += f.x; y += f.y; }
+    const len = Math.hypot(x, y);
+    if (len > 1){ x /= len; y /= len; }
+    recoilStick.x = x; recoilStick.y = y;
+  };
+  const moveFireTouch = (f, t)=>{
+    let dx = t.clientX - f.cx, dy = t.clientY - f.cy;
+    const len = Math.hypot(dx, dy);
+    if (len > f.max){ dx *= f.max/len; dy *= f.max/len; }
+    f.knob.style.transform =
+      `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
+    // deadzone 7px: sentuh diam tidak menggeser aim; sisanya diskala 0..1
+    const dz = 7, mag = Math.min(1, Math.max(0, (Math.min(len, f.max) - dz) / (f.max - dz)));
+    const a = len > 0.001 ? Math.atan2(dy, dx) : 0;
+    f.x = Math.cos(a) * mag; f.y = Math.sin(a) * mag;
+    syncRecoilStick();
+  };
+  base.addEventListener('touchstart', e=>{ stickId = e.changedTouches[0].identifier; e.preventDefault(); }, {passive:false});
+  addEventListener('touchmove', e=>{
+    for (const t of e.changedTouches){
+      if (t.identifier === stickId){
+        const r = base.getBoundingClientRect();
+        let dx = t.clientX - (r.left + r.width/2), dy = t.clientY - (r.top + r.height/2);
+        const len = Math.hypot(dx,dy), max = r.width/2 - 8;
+        if (len > max){ dx *= max/len; dy *= max/len; }
+        knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        touchMove.x = dx/max; touchMove.y = dy/max;
+      } else if (fireTouches.has(t.identifier)){
+        moveFireTouch(fireTouches.get(t.identifier), t);
+      } else if (t.identifier === lookId && lookLast){
+        const s = 0.0048 * sens * (1 - adsT*0.4);
+        player.yaw -= (t.clientX - lookLast.x) * s;
+        player.pitch = THREE.MathUtils.clamp(player.pitch - (t.clientY - lookLast.y)*s, -1.45, 1.45);
+        lookLast = {x:t.clientX, y:t.clientY};
+      }
+    }
+    if (state === 'playing') e.preventDefault();
+  }, {passive:false});
+  const endTouch = e=>{
+    for (const t of e.changedTouches){
+      if (t.identifier === stickId){ stickId = null; touchMove.x = touchMove.y = 0;
+        knob.style.transform = 'translate(-50%,-50%)'; }
+      if (t.identifier === lookId){ lookId = null; lookLast = null; }
+      const f = fireTouches.get(t.identifier);
+      if (f){
+        fireTouches.delete(t.identifier);
+        f.knob.style.transform = 'translate(-50%,-50%)';
+        syncRecoilStick();
+        if (fireTouches.size === 0) primaryActionUp();
+      }
+    }
+  };
+  addEventListener('touchend', endTouch); addEventListener('touchcancel', endTouch);
+  renderer.domElement.addEventListener('touchstart', e=>{
+    for (const t of e.changedTouches){
+      if (t.clientX > innerWidth*0.38 && lookId === null){
+        lookId = t.identifier; lookLast = {x:t.clientX, y:t.clientY};
+      }
+    }
+  }, {passive:true});
+  const bind = (id, down, up) => {
+    const el = $(id);
+    el.addEventListener('touchstart', e=>{ e.preventDefault(); down(); }, {passive:false});
+    if (up) el.addEventListener('touchend', e=>{ e.preventDefault(); up(); }, {passive:false});
+  };
+  const bindFire = id => {
+    const el = $(id), knobEl = el.querySelector('.fire-knob');
+    el.addEventListener('touchstart', e=>{
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      for (const t of e.changedTouches){
+        fireTouches.set(t.identifier, {
+          knob: knobEl, cx: r.left + r.width/2, cy: r.top + r.height/2,
+          max: Math.max(14, r.width/2 - 10), x: 0, y: 0 });
+        moveFireTouch(fireTouches.get(t.identifier), t);
+      }
+      if (fireTouches.size === e.changedTouches.length) primaryActionDown();
+    }, {passive:false});
+  };
+  bindFire('btn-fire');
+  bindFire('btn-fire2');
+  bind('btn-jump', ()=> keys['Space'] = true, ()=> keys['Space'] = false);
+  const setConsole = open => {
+    document.body.classList.toggle('console-open', !!open);
+    const btn = $('btn-console');
+    btn.classList.toggle('on', !!open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.setAttribute('aria-label', open ? 'Tutup konsol kontrol' : 'Buka konsol kontrol');
+  };
+  bind('btn-console', ()=> setConsole(!document.body.classList.contains('console-open')));
+  bind('btn-reload', ()=> { startReload(); setConsole(false); });
+  bind('slot-1', ()=> { switchSlot('primary'); setConsole(false); });
+  bind('slot-2', ()=> { switchSlot('secondary'); setConsole(false); });
+  bind('slot-3', ()=> { switchSlot('melee'); setConsole(false); });
+  bind('slot-4', ()=> { switchSlot('grenade'); setConsole(false); });
+  bind('btn-aim', ()=>{
+    if (!isFirearmSlot()) return;
+    adsToggle = !adsToggle;
+    $('btn-aim').classList.toggle('on', adsToggle);
+  });
+  bind('btn-crouch', ()=>{
+    crouchToggle = !crouchToggle;
+    $('btn-crouch').classList.toggle('on', crouchToggle);
+  });
+})();
+
+// ---------- Game flow ----------
+function startRound(){
+  audio();
+  resetMatchScore(); shotsFired = 0; shotsHit = 0;
+  timeLeft = ROUND_TIME; elapsed = 0;
+  $('killfeed').innerHTML = '';
+  clearDamageTexts();
+  clearGrenades();
+  respawnPlayer();
+  bots.forEach(b=> respawnBot(b));
+  state = 'playing';
+  document.body.classList.remove('console-open');
+  const consoleBtn = $('btn-console');
+  if (consoleBtn){ consoleBtn.classList.remove('on'); consoleBtn.setAttribute('aria-expanded','false'); }
+  showScoreboard(false);
+  document.body.classList.add('playing');
+  drawMinimap();
+  $('menu').classList.add('hidden');
+  $('result').classList.add('hidden');
+  centerMsg('RONDE MULAI!');
+  updateHUD();
+  if (!IS_TOUCH) renderer.domElement.requestPointerLock();
+}
+function endRound(){
+  state = 'over'; showScoreboard(false); firing = false; grenadeHeld = false; grenadeHoldT = 0; adsHeld = false; adsToggle = false;
+  crouchToggle = false;
+  const bc3 = $('btn-crouch'); if (bc3) bc3.classList.remove('on');
+  clearGrenades();
+  document.body.classList.remove('playing');
+  if (document.pointerLockElement) document.exitPointerLock();
+  const win = playerTeam.score > enemyTeam.score, draw = playerTeam.score === enemyTeam.score;
+  $('result-title').textContent = win ? 'MENANG!' : (draw ? 'SERI!' : 'KALAH');
+  $('result-score').textContent = `${playerTeam.label} ${playerTeam.score} — ${enemyTeam.score} ${enemyTeam.label}`;
+  const acc = shotsFired ? Math.round(shotsHit/shotsFired*100) : 0;
+  $('result-detail').textContent =
+    `Akurasi tembakan ${acc}% (${shotsHit}/${shotsFired}). ` +
+    (win ? 'Refleksmu tajam, arena ini milikmu.' :
+     draw ? 'Seimbang. Satu ronde lagi buat penentuan?' :
+            'Botnya lagi galak. Coba lagi, pakai cover lebih sering.');
+  $('result').classList.remove('hidden');
+}
+$('sens').value = sens;
+$('sens-val').textContent = sens.toFixed(2) + '×';
+$('sens').addEventListener('input', e=>{
+  sens = parseFloat(e.target.value);
+  $('sens-val').textContent = sens.toFixed(2) + '×';
+  localStorage.setItem('sigap-sens', String(sens));
+});
+document.querySelectorAll('.weapon-choice').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    primaryWeaponName = btn.dataset.weapon;
+    syncWeaponChoice();
+    if (state !== 'playing'){
+      activeSlot = 'primary'; currentWeapon = WEAPONS[primaryWeaponName];
+      refreshViewmodel(); updateHUD();
+    }
+  });
+});
+refreshViewmodel(); updateHUD();
+$('btn-play').addEventListener('click', startRound);
+$('btn-again').addEventListener('click', startRound);
+
+// idle scene behind menu
+respawnPlayer();
+bots.forEach(b=> respawnBot(b));
+updateHUD();
+
+// ---------- Ping jaringan ----------
+// Ukur round-trip fetch kecil ke asal yang sama tiap 2 detik (async,
+// tidak memblokir frame). Ini ping ke server asal game.
+const pingEl = $('ping'), pingValueEl = $('ping-value');
+const pingBars = [...document.querySelectorAll('#ping-bars i')];
+let pingSmooth = null, pingInFlight = false, pingMeasured = false;
+function renderPing(){
+  let cls, bars, text;
+  if (pingSmooth === null){ cls = pingMeasured ? 'bad' : 'warn'; bars = 0; text = '-- ms'; }
+  else if (pingSmooth < 60){ cls = 'good'; bars = 4; text = Math.round(pingSmooth) + ' ms'; }
+  else if (pingSmooth <= 100){ cls = 'warn'; bars = 3; text = Math.round(pingSmooth) + ' ms'; }
+  else if (pingSmooth <= 150){ cls = 'warn'; bars = 2; text = Math.round(pingSmooth) + ' ms'; }
+  else { cls = 'bad'; bars = 1; text = Math.round(pingSmooth) + ' ms'; }
+  pingEl.className = 'hud ' + cls;
+  pingValueEl.textContent = text;
+  pingBars.forEach((b,i)=> b.classList.toggle('on', i < bars));
+}
+async function measurePing(){
+  if (pingInFlight || document.hidden) return;
+  if (!navigator.onLine){ pingSmooth = null; pingMeasured = true; renderPing(); return; }
+  pingInFlight = true;
+  const t0 = performance.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=> ctrl.abort(), 3000);
+  try {
+    await fetch(location.pathname + '?ping=' + Date.now(),
+      {method:'HEAD', cache:'no-store', signal:ctrl.signal});
+    const rtt = performance.now() - t0;
+    pingSmooth = pingSmooth === null ? rtt : pingSmooth*0.65 + rtt*0.35;
+    pingMeasured = true;
+  } catch(e) {
+    pingSmooth = null; pingMeasured = true;
+  } finally {
+    clearTimeout(timer);
+    pingInFlight = false;
+    renderPing();
+  }
+}
+renderPing();
+measurePing();
+setInterval(measurePing, 2000);
+addEventListener('offline', ()=>{ pingSmooth = null; pingMeasured = true; renderPing(); });
+addEventListener('online', measurePing);
+
+// ---------- Leaderboard antar tim (Tab / tombol SKOR) ----------
+let scoreboardShown = false;
+function pingBarsHtml(bars, cls = ''){
+  let h = '<span class="pingmini ' + cls + '">';
+  for (let i=0;i<4;i++) h += '<i class="' + (i < bars ? 'on' : '') + '"></i>';
+  return h + '</span>';
+}
+function playerPingBars(){
+  if (pingSmooth === null) return [0,'bad'];
+  if (pingSmooth < 60) return [4,''];
+  if (pingSmooth <= 100) return [3,'warn'];
+  if (pingSmooth <= 150) return [2,'warn'];
+  return [1,'bad'];
+}
+function boardRows(team){
+  const rows = bots.filter(b=>b.team === team)
+    .map(b=>({name:b.name, kills:b.kills, deaths:b.deaths, bars:b.pingBars, cls:'', me:false}));
+  if (team === 'ally'){
+    const [bars, cls] = playerPingBars();
+    rows.push({name:'Kamu', kills:playerStats.kills, deaths:playerStats.deaths,
+               bars, cls, me:true});
+  }
+  rows.sort((a,c)=> c.kills-a.kills || a.deaths-c.deaths || a.name.localeCompare(c.name));
+  return rows.map(r=>'<tr' + (r.me ? ' class="me"' : '') + '><td>' + r.name +
+    '</td><td>' + r.kills + '</td><td>' + r.deaths + '</td><td>' +
+    pingBarsHtml(r.bars, r.cls) + '</td></tr>').join('');
+}
+function renderScoreboard(){
+  const t = Math.max(0, Math.ceil(timeLeft));
+  $('board-sub').textContent = '5 VS 5 · ' + playerTeam.score + ' — ' + enemyTeam.score +
+    ' · ' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0');
+  $('board-ally').innerHTML = boardRows('ally');
+  $('board-enemy').innerHTML = boardRows('enemy');
+  $('board-total-ally').textContent = playerTeam.score;
+  $('board-total-enemy').textContent = enemyTeam.score;
+}
+function showScoreboard(show){
+  scoreboardShown = !!show && state === 'playing';
+  $('scoreboard').classList.toggle('show', scoreboardShown);
+  const btn = $('btn-score');
+  if (btn) btn.classList.toggle('on', scoreboardShown);
+  if (scoreboardShown) renderScoreboard();
+}
+addEventListener('keydown', e=>{
+  if (e.code === 'Tab'){
+    e.preventDefault();
+    if (!e.repeat) showScoreboard(true);
+  }
+});
+addEventListener('keyup', e=>{
+  if (e.code === 'Tab'){ e.preventDefault(); showScoreboard(false); }
+});
+addEventListener('blur', ()=> showScoreboard(false));
+{
+  const btn = $('btn-score');
+  if (btn){
+    btn.addEventListener('touchstart', e=>{
+      e.preventDefault(); showScoreboard(!scoreboardShown);
+      document.body.classList.remove('console-open');
+      const cb = $('btn-console');
+      if (cb){ cb.classList.remove('on'); cb.setAttribute('aria-expanded','false'); }
+    }, {passive:false});
+  }
+}
+setInterval(()=>{ if (scoreboardShown) renderScoreboard(); }, 300);
+
+// ---------- Minimap ----------
+// Orientasi tetap: utara arena (-Z) di atas, timur (+X) di kanan.
+// Panah pemain berputar mengikuti yaw; bot tampil bila dekat (<=22m)
+// atau baru menembak (<=2,5 dtk) agar tidak jadi radar tembus dinding penuh.
+const mm = $('minimap'), mmx = mm.getContext('2d');
+const MM_EXT = ARENA + 2.5, MM_S = mm.width, MM_SCALE = MM_S / (MM_EXT*2);
+const mmColliders = colliders.filter(c=>c.mm !== false).sort((a,b)=> a.top - b.top);
+const mmX = x => (x + MM_EXT) * MM_SCALE;
+const mmY = z => (z + MM_EXT) * MM_SCALE;
+let minimapT = 0;
+function drawMinimap(){
+  mmx.clearRect(0, 0, MM_S, MM_S);
+  mmx.fillStyle = 'rgba(24,32,20,0.92)';
+  mmx.fillRect(0, 0, MM_S, MM_S);
+  // grid tiap 10 unit
+  mmx.strokeStyle = 'rgba(242,243,233,0.10)';
+  mmx.lineWidth = 1;
+  for (let g = -40; g <= 40; g += 10){
+    mmx.beginPath(); mmx.moveTo(mmX(g), 0); mmx.lineTo(mmX(g), MM_S); mmx.stroke();
+    mmx.beginPath(); mmx.moveTo(0, mmY(g)); mmx.lineTo(MM_S, mmY(g)); mmx.stroke();
+  }
+  // denah dari collider asli: dinding, blok tengah, peti, platform, menara
+  for (const c of mmColliders){
+    mmx.fillStyle = '#' + c.color.toString(16).padStart(6,'0');
+    mmx.globalAlpha = 0.95;
+    mmx.fillRect(mmX(c.minX), mmY(c.minZ),
+                 (c.maxX-c.minX)*MM_SCALE, (c.maxZ-c.minZ)*MM_SCALE);
+    mmx.globalAlpha = 1;
+    mmx.strokeStyle = 'rgba(11,13,10,0.45)';
+    mmx.strokeRect(mmX(c.minX), mmY(c.minZ),
+                   (c.maxX-c.minX)*MM_SCALE, (c.maxZ-c.minZ)*MM_SCALE);
+  }
+  // sekutu: titik biru selalu terlihat. musuh: titik merah hanya bila
+  // dekat (<=22m) atau baru menembak, agar tidak jadi radar tembus dinding.
+  for (const b of bots){
+    if (!b.alive) continue;
+    const dist = Math.hypot(b.pos.x-player.pos.x, b.pos.z-player.pos.z);
+    const justShot = elapsed - b.lastShotAt <= 2.5;
+    if (b.team === 'enemy' && dist > 22 && !justShot) continue;
+    const x = mmX(b.pos.x), y = mmY(b.pos.z);
+    if (justShot){
+      mmx.beginPath(); mmx.arc(x, y, 13, 0, Math.PI*2);
+      mmx.strokeStyle = b.team === 'ally' ? 'rgba(107,197,249,0.8)' : 'rgba(255,64,48,0.75)';
+      mmx.lineWidth = 3; mmx.stroke();
+    }
+    mmx.beginPath(); mmx.arc(x, y, 7.5, 0, Math.PI*2);
+    mmx.fillStyle = b.team === 'ally' ? '#3f8fd2' : '#ff4030'; mmx.fill();
+    mmx.strokeStyle = '#f2f3e9'; mmx.lineWidth = 2.5; mmx.stroke();
+  }
+  // pemain: kone pandang + panah berputar
+  const px = mmX(player.pos.x), py = mmY(player.pos.z);
+  const fx = -Math.sin(player.yaw), fy = -Math.cos(player.yaw);
+  const ang = Math.atan2(fy, fx);
+  mmx.save();
+  mmx.translate(px, py); mmx.rotate(ang);
+  mmx.beginPath();
+  mmx.moveTo(0, 0);
+  mmx.arc(0, 0, 42, -0.44, 0.44);
+  mmx.closePath();
+  mmx.fillStyle = player.alive ? 'rgba(188,249,107,0.28)' : 'rgba(242,243,233,0.15)';
+  mmx.fill();
+  mmx.beginPath();
+  mmx.moveTo(13, 0); mmx.lineTo(-9, 8.5); mmx.lineTo(-5, 0); mmx.lineTo(-9, -8.5);
+  mmx.closePath();
+  mmx.fillStyle = player.alive ? '#bcf96b' : '#9aa38f';
+  mmx.fill();
+  mmx.strokeStyle = '#0b0d0a'; mmx.lineWidth = 2.5; mmx.stroke();
+  mmx.restore();
+  // penanda utara
+  mmx.fillStyle = '#f2f3e9';
+  mmx.font = '900 19px system-ui, sans-serif';
+  mmx.textAlign = 'center'; mmx.textBaseline = 'top';
+  mmx.fillText('U', MM_S/2, 5);
+}
+
+// ---------- Main loop ----------
+const clock = new THREE.Clock();
+let lastHudAds = -1, lastHudGap = -1, scopeWeapon = '';
+let lastMenuRender = 0;
+function animate(){
+  requestAnimationFrame(animate);
+  if (state !== 'playing' && state !== 'over'){
+    const nowMs = performance.now();
+    if (nowMs - lastMenuRender < 33) return;   // menu cukup 30fps
+    lastMenuRender = nowMs;
+  }
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (state === 'playing'){
+    elapsed += dt;
+    timeLeft -= dt;
+    if (timeLeft <= 0){ timeLeft = 0; updateHUD(); endRound(); }
+    else if (Math.ceil(timeLeft) !== Math.ceil(timeLeft+dt)) updateHUD();
+
+    // --- player movement
+    if (player.alive){
+      const ground0 = groundHeight(player.pos);
+      const onGround0 = player.pos.y <= ground0 + 0.02;
+      // jongkok: tahan Ctrl/C (PC) atau toggle tombol JONGKOK (HP).
+      // Lompat membatalkan jongkok; di udara tidak bisa jongkok;
+      // berdiri terhalang objek di atas kepala -> tetap jongkok.
+      let wantCrouch = (keys['ControlLeft'] || keys['ControlRight'] ||
+                        keys['KeyC'] || crouchToggle) && onGround0;
+      if (keys['Space'] && onGround0 && crouchT > 0.05){
+        wantCrouch = false; crouchToggle = false;
+        const bc5 = $('btn-crouch'); if (bc5) bc5.classList.remove('on');
+      }
+      if (!wantCrouch && crouchT > 0.05 && !headroomClear(player.pos, 0.45))
+        wantCrouch = true;
+      crouchT += ((wantCrouch ? 1 : 0) - crouchT) * Math.min(1, dt*10);
+      if (Math.abs((wantCrouch ? 1 : 0) - crouchT) < 0.003) crouchT = wantCrouch ? 1 : 0;
+      const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) &&
+                     adsT < 0.3 && crouchT < 0.3;
+      const speed = (sprint ? 9.2 : 6.8) * (1 - adsT*0.45) * (1 - crouchT*0.45);
+      let ix = 0, iz = 0;
+      if (keys['KeyW'] || keys['ArrowUp']) iz -= 1;
+      if (keys['KeyS'] || keys['ArrowDown']) iz += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) ix -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) ix += 1;
+      if (IS_TOUCH){ ix += touchMove.x; iz += touchMove.y; }
+      const len = Math.hypot(ix,iz);
+      if (len > 1){ ix/=len; iz/=len; }
+      const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+      const wx = (ix*cos + iz*sin), wz = (-ix*sin + iz*cos);
+      const ground = groundHeight(player.pos);
+      const onGround = player.pos.y <= ground + 0.02;
+      player.vel.x = wx*speed; player.vel.z = wz*speed;
+      player.vel.y -= 22*dt;
+      if (keys['Space'] && onGround){ player.vel.y = 8.2; sfx.jump(); }
+      player.pos.addScaledVector(player.vel, dt);
+      const g2 = groundHeight(player.pos);
+      if (player.pos.y < g2){ player.pos.y = g2; player.vel.y = 0; }
+      collide(player.pos, 0.45, bodyHeight());
+      moveFactor += (Math.min(1,len) - moveFactor) * Math.min(1, dt*8);
+      airborne = !onGround;
+      const moving = len > 0.15 && onGround;
+      if (moving){
+        bobT += dt * (sprint ? 11 : 9) * (1 - crouchT*0.4);
+        player.stepT -= dt;
+        if (player.stepT <= 0){ player.stepT = (sprint ? 0.3 : 0.38) * (1 + crouchT*0.5); sfx.step(); }
+      }
+      // health regen after 5s without damage
+      if (elapsed - player.lastHurt > 5 && player.hp < 100){
+        player.hp = Math.min(100, player.hp + 14*dt); updateHUD();
+      }
+      player.switchCd = Math.max(0, player.switchCd - dt);
+      for (const w of Object.values(WEAPONS)){
+        if (player.reloadByWeapon[w.name] > 0){
+          player.reloadByWeapon[w.name] -= dt;
+          if (player.reloadByWeapon[w.name] <= 0){
+            player.reloadByWeapon[w.name] = 0;
+            player.ammoByWeapon[w.name] = w.magSize;
+            if (w.name === currentWeapon.name) updateHUD();
+          }
+        }
+      }
+      fireCd -= dt;
+      meleeSwingT = Math.max(0, meleeSwingT - dt/0.28);
+      if (grenadeHeld) grenadeHoldT += dt;
+      // Kendali recoil geser (mobile): sambil menahan tombol tembak,
+      // geser bawah menahan naiknya spray, kiri/kanan mengoreksi arah,
+      // atas menambah naik. Hanya saat senjata api benar-benar menembak.
+      if (firing && isFirearmSlot() && (recoilStick.x || recoilStick.y)){
+        const rs = sens * (1 - adsT*0.45);
+        player.yaw -= recoilStick.x * 0.5 * rs * dt;
+        player.pitch = THREE.MathUtils.clamp(
+          player.pitch - recoilStick.y * 0.62 * rs * dt, -1.45, 1.45);
+      }
+      if (firing && fireCd <= 0){
+        if (activeSlot === 'melee') meleeAttack();
+        else if (isFirearmSlot()) shoot();
+      }
+    } else {
+      crouchT = Math.max(0, crouchT - dt*4);
+      if (elapsed >= player.respawnAt){ respawnPlayer(); centerMsg('RESPAWN!'); }
+    }
+
+    player.grenadeCd = Math.max(0, player.grenadeCd - dt);
+    updateGrenades(dt);
+    bots.forEach(b=> updateBot(b, dt));
+    minimapT -= dt;
+    if (minimapT <= 0){ minimapT = IS_TOUCH ? 0.1 : 0.08; drawMinimap(); }
+  } else {
+    // menu idle camera orbit
+    const t = performance.now()*0.00012;
+    camera.position.set(Math.sin(t)*30, 15, Math.cos(t)*30);
+    camera.lookAt(0,1,0);
+    gun.visible = false;
+  }
+
+  if (state === 'playing' || state === 'over'){
+    if (state === 'playing') gun.visible = player.alive;
+    const wantAds = (state === 'playing' && player.alive &&
+                     (adsHeld || adsToggle) && isFirearmSlot() && activeReload() <= 0 && player.switchCd <= 0) ? 1 : 0;
+    adsT += (wantAds - adsT) * Math.min(1, dt*11);
+    if (Math.abs(wantAds - adsT) < 0.002) adsT = wantAds;
+    bloom = Math.max(0, bloom - dt*0.09);
+    const fov = FOV_HIP + (currentWeapon.adsFov - FOV_HIP) * adsT;
+    if (Math.abs(camera.fov - fov) > 0.01){
+      camera.fov = fov; camera.updateProjectionMatrix();
+    }
+    const ch = $('crosshair');
+    if (Math.abs(adsT - lastHudAds) > 0.001){
+      lastHudAds = adsT;
+      ch.style.opacity = String(1 - adsT);
+      mm.style.opacity = String(1 - adsT*0.65);
+      $('topbar').style.opacity = String(1 - adsT*0.45);
+      const scopeEl = $('scope');
+      scopeEl.style.opacity = String(adsT);
+      scopeEl.style.transform =
+        'translate(-50%,-50%) scale(' + (0.96 + adsT*0.04).toFixed(3) + ')';
+    }
+    if (scopeWeapon !== currentWeapon.name){
+      scopeWeapon = currentWeapon.name;
+      const scopeEl = $('scope');
+      const awpScope = scopeWeapon === 'AWP';
+      scopeEl.style.width = awpScope ? 'min(58vw,640px)' : '';
+      scopeEl.style.height = awpScope ? 'min(64vh,520px)' : '';
+    }
+    const gap = 5 + currentSpread()*820;
+    if (Math.abs(gap - lastHudGap) > 0.2){
+      lastHudGap = gap;
+      ch.style.setProperty('--gap', gap.toFixed(1) + 'px');
+    }
+    const bobY = Math.sin(bobT*2)*0.012*(1-adsT)*(1-crouchT*0.5), bobX = Math.cos(bobT)*0.01*(1-adsT)*(1-crouchT*0.5);
+    // pose reload dari progres senjata aktif (0 di luar reload)
+    const rl = isFirearmSlot() ? activeReload() : 0;
+    const pose = rl > 0
+      ? reloadPose(1 - rl / currentWeapon.reloadTime, currentWeapon.name)
+      : reloadPose(0, currentWeapon.name);
+    const variant = gunVariants[slotItemName()];
+    if (variant && variant.userData.mag){
+      const m = variant.userData.mag, base = variant.userData.magBase;
+      m.position.y = base.y + pose.magY;
+      m.position.z = base.z + pose.magZ;
+      m.rotation.x = base.rx + pose.magRx;
+    }
+    camera.position.set(player.pos.x, player.pos.y + eyeHeight() + bobY, player.pos.z);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch + recoil*(IS_TOUCH ? 0.052 : 0.035);
+    camera.rotation.z = 0;
+    // hip -> scope: viewmodel turun & mengecil ke bawah jendela bidik,
+    // pusat layar tetap bersih untuk overlay scope
+    const gunScale = 1 - adsT*0.28;
+    gun.scale.set(gunScale, gunScale, gunScale);
+    gun.position.set(
+      0.26 - adsT*0.08 + bobX - pose.shift*0.4,
+      -0.24 - adsT*0.24 - crouchT*0.035 + bobY*0.7 - pose.drop,
+      -0.55 - adsT*0.18 + recoil*(IS_TOUCH ? 0.12 : 0.09)*(1-adsT*0.5) + pose.shift);
+    gun.rotation.x = recoil*(IS_TOUCH ? 0.19 : 0.14)*(1-adsT*0.55) - pose.tilt - player.switchCd*0.7;
+    gun.rotation.z = pose.roll;
+    gun.rotation.y = pose.yaw;
+    if (activeSlot === 'melee' && meleeSwingT > 0){
+      const sw = Math.sin((1-meleeSwingT) * Math.PI);
+      gun.position.x -= sw*0.34;
+      gun.position.y += sw*0.10;
+      gun.position.z -= sw*0.22;
+      gun.rotation.z -= sw*1.15;
+      gun.rotation.y -= sw*0.55;
+    }
+    if (activeSlot === 'grenade'){
+      const charge = grenadeHeld ? Math.min(1, grenadeHoldT/0.9) : 0;
+      gun.position.x += 0.03 - charge*0.05;
+      gun.position.y += 0.03 + charge*0.09;
+      gun.position.z += 0.10 + charge*0.10;
+      gun.rotation.x -= charge*0.55;
+      const gp = $('grenade-power');
+      gp.style.opacity = grenadeHeld ? '1' : '0';
+      gp.firstElementChild.style.width = (charge*100).toFixed(0) + '%';
+    } else {
+      $('grenade-power').style.opacity = '0';
+    }
+    recoil = Math.max(0, recoil - dt*(IS_TOUCH ? 5.6 : 7));
+    muzzle.intensity = Math.max(0, muzzle.intensity - dt*160);
+  }
+
+  updateDamageTexts();
+  if (tracers.length) updateTracers(dt);
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
