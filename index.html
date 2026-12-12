@@ -831,7 +831,15 @@ function buildItemViewmodel(name){
     g.add(blade, tip, vbox(0.055,0.035,0.035,yellow,0,0,-0.055),
           vbox(0.045,0.16,0.055,dark,0,-0.085,0.015,0.25),
           vbox(0.05,0.025,0.06,lime,0,-0.165,0.035,0.25));
-    g.rotation.y = -0.12;
+    // Tangan menggenam gagang + lengan bawah ke arah sudut kanan bawah layar.
+    const skin = new THREE.MeshLambertMaterial({color:0xf2c99a});
+    const sleeve = new THREE.MeshLambertMaterial({color:0x46503f});
+    g.add(vbox(0.085,0.11,0.095,skin,0.008,-0.085,0.02,0.25),
+          vbox(0.03,0.035,0.07,skin,-0.038,-0.045,-0.005,0.25),
+          vbox(0.085,0.085,0.14,skin,0.035,-0.135,0.12,0.45),
+          vbox(0.11,0.11,0.34,sleeve,0.07,-0.245,0.33,0.45));
+    // Kuda-kuda pisau: bilah mengarah ke atas dan miring ke tengah layar.
+    g.rotation.set(0.75, 0.55, -0.3);
   } else {
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.105,14,12), green);
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.105,0.022,8,20), yellow);
@@ -977,6 +985,14 @@ const bots = Array.from({length:BOT_COUNT}, (_,i)=>makeBot(i));
 // Model prajurit GLB kiriman user: sekutu wanita biru, musuh pria merah.
 // Bot balok di atas adalah fallback sampai model termuat / bila gagal.
 // Clone berbagi geometri & material; animasi jalan prosedural di updateBot.
+// Senapan sederhana untuk model GLB (ruang lokal Badan, depan = +Z).
+const botGunGeo = mergedBoxGeometry([
+  [0.06,0.09,0.20, -0.10,0.17,0.19],  // popor
+  [0.07,0.10,0.34, -0.10,0.19,0.45],  // bodi
+  [0.035,0.035,0.30, -0.10,0.20,0.77],// laras
+  [0.05,0.13,0.06, -0.10,0.09,0.36],  // grip
+  [0.05,0.15,0.08, -0.10,0.08,0.52],  // magasin
+]);
 const BOT_MODELS = ['assets/prajurit_pria_merah.glb', 'assets/prajurit_wanita_biru.glb'];
 {
   const loader = new GLTFLoader();
@@ -1001,6 +1017,7 @@ const BOT_MODELS = ['assets/prajurit_pria_merah.glb', 'assets/prajurit_wanita_bi
           o.userData.botIndex = b.i;
           if (o.isMesh) b.hitMeshes.push(o);    // frustum culling per bagian
         });
+        if (rig.Badan) rig.Badan.add(new THREE.Mesh(botGunGeo, botDarkMat));
         b.rig = rig;
       }
     }, undefined, () => { /* gagal muat: bot balok tetap dipakai */ });
@@ -2363,25 +2380,31 @@ function updateBot(b, dt){
     const target = Math.min(kecepatan / 4, 1);
     b.bobot += (target - b.bobot) * Math.min(dt * 10, 1);
     const fase = b.fase, bobot = b.bobot;
+    const sy = Math.sin(b.yaw), cy = Math.cos(b.yaw), halus = Math.min(dt * 8, 1);
+    const majuKini = -(b.moveDir.x * sy + b.moveDir.z * cy);
+    const sampingKini = b.moveDir.x * cy - b.moveDir.z * sy;
+    b.arahMaju = (b.arahMaju || 0) + (majuKini - (b.arahMaju || 0)) * halus;
+    b.arahSamping = (b.arahSamping || 0) + (sampingKini - (b.arahSamping || 0)) * halus;
     const r = b.rig, aim = b.aimT, fl = b.flinchT, rec = b.recoilT;
     for (const [sisi, geser] of [['Kiri', 0], ['Kanan', Math.PI]]){
       const p = fase + geser;
       const paha = r['Paha' + sisi], betis = r['Betis' + sisi];
       const lengan = r['Lengan' + sisi], lenganBawah = r['LenganBawah' + sisi];
-      if (paha)  paha.rotation.x  = -Math.sin(p) * 0.7 * bobot;
-      if (betis) betis.rotation.x = (0.1 + Math.max(0, Math.cos(p)) * 1.2) * bobot;
-      // Lengan: rumus jalan user, beralih halus ke pose aim dua tangan
-      // saat bot melihat/menembak pemain; recoil + flinch ditambahkan.
-      const aimX = sisi === 'Kiri' ? -1.02 : -1.28;
-      const aimBawahX = sisi === 'Kiri' ? -0.55 : -0.18;
+      // Kaki mengikuti arah gerak relatif terhadap arah hadap bot.
+      const maju = b.arahMaju, samping = Math.abs(b.arahSamping);
+      const buka = (0.5 + 0.5 * Math.sin(fase)) * 0.28 * samping * bobot;
+      if (paha){
+        paha.rotation.x = -Math.sin(p) * 0.7 * maju * bobot;
+        paha.rotation.z = sisi === 'Kiri' ? buka : -buka;
+      }
+      if (betis) betis.rotation.x = (0.1 + Math.max(0, Math.cos(p)) * (1.2 - 0.6 * samping)) * bobot;
+      // Lengan selalu memegang senapan (tidak ikut ayunan jalan).
       if (lengan){
-        lengan.rotation.x = (Math.sin(p) * 0.5 * bobot) * (1 - aim)
-          + aimX * aim - rec * (sisi === 'Kiri' ? 0.10 : 0.13) - fl * 0.4;
-        lengan.rotation.z = (sisi === 'Kiri' ? -0.20 : 0.14) * aim;
+        lengan.rotation.x = (sisi === 'Kiri' ? -0.95 : 0) - rec * 0.08 - fl * 0.2;
+        lengan.rotation.z = sisi === 'Kiri' ? -0.6 : 0.6;
       }
       if (lenganBawah)
-        lenganBawah.rotation.x = (-0.6 * bobot) * (1 - aim)
-          + aimBawahX * aim - fl * 0.3;
+        lenganBawah.rotation.x = (sisi === 'Kiri' ? -0.55 : -1.7) - fl * 0.15;
     }
     if (r.Pinggul){
       r.Pinggul.position.y = r.tinggiAwal
@@ -3011,8 +3034,9 @@ function animate(){
       gun.position.x -= sw*0.34;
       gun.position.y += sw*0.10;
       gun.position.z -= sw*0.22;
-      gun.rotation.z -= sw*1.15;
-      gun.rotation.y -= sw*0.55;
+      gun.rotation.z += sw*0.9;
+      gun.rotation.y += sw*0.45;
+      gun.rotation.x -= sw*0.8;
     }
     if (activeSlot === 'grenade'){
       const charge = grenadeHeld ? Math.min(1, grenadeHoldT/0.9) : 0;
