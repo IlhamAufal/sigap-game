@@ -1,0 +1,142 @@
+[
+ {
+  "path": "assets/blood_atlas.webp",
+  "bytes": 140432,
+  "sha256": "b4cfb882d6b3d9e5cb9cc200f2b352d6d14f64ae6101663befbdd3e7b00202ef"
+ },
+ {
+  "path": "assets/dino_acid.glb",
+  "bytes": 59576,
+  "sha256": "12b3516031d09b4546485aeac50c98d5990eff227505ef3bcc257a607992ada4"
+ },
+ {
+  "path": "assets/dino_raptor.glb",
+  "bytes": 55868,
+  "sha256": "8a9d6b33838eb9f546f4c8da164b8f8dcfcb70b5a03f32fc022249d60d94054a"
+ },
+ {
+  "path": "assets/dino_sting.glb",
+  "bytes": 61720,
+  "sha256": "64821abe650ca7b9a56dfa053b746fabc7db6700d984470e75b72ae79c8022ca"
+ },
+ {
+  "path": "assets/dino_trex.glb",
+  "bytes": 59776,
+  "sha256": "65aa69206b153adaecd6bd6549fda6cc8e58f9cf9056d05d0b6ec0ce202be1b9"
+ },
+ {
+  "path": "assets/icon-192.png",
+  "bytes": 1761,
+  "sha256": "20eff0bf418b3f41494213fee212e985650a12cbde3bbb900bf633ec370b9f35"
+ },
+ {
+  "path": "assets/icon-512.png",
+  "bytes": 4852,
+  "sha256": "8498371a7379ea82a06dbae58d20581d60a5754ef258a2a34237349e1a4b126e"
+ },
+ {
+  "path": "assets/map_ally_mission.json",
+  "bytes": 3549,
+  "sha256": "b0b62355fb7e4c1a3d14768c8a2d599c28c62e07ab97fdaf60943cd9fd32c614"
+ },
+ {
+  "path": "assets/prajurit_pria_merah.glb",
+  "bytes": 225096,
+  "sha256": "202f19f5f861cff68faa92adb0fbeff2f9b99fc1554d97b4d62a182a662f91e5"
+ },
+ {
+  "path": "assets/prajurit_wanita_biru.glb",
+  "bytes": 233716,
+  "sha256": "0b0928ef18a462b86c2c05e3e7badc6e0ff47c80395953dd138cb7191be25a6f"
+ },
+ {
+  "path": "assets/high/dino_trex.pak",
+  "bytes": 243490,
+  "sha256": "e637d7c6b24e7b0d569a25a3168e93881effd9b2e2ee64911a1764f65a344a10"
+ },
+ {
+  "path": "assets/high/granat.glb",
+  "bytes": 44400,
+  "sha256": "5118c1cd3b0fb8db82ec08a5ef5d10dbafc766f5ac4d258b9a50b7ea9e4395cb"
+ },
+ {
+  "path": "assets/high/prajurit_rig_biru.glb",
+  "bytes": 4632508,
+  "sha256": "6697149b3ad89d0b0b6c162519fb911d3fafc4d079ace77445598e3c2c9c030f"
+ },
+ {
+  "path": "assets/high/prajurit_rig_merah.glb",
+  "bytes": 4632508,
+  "sha256": "b1286128770dd72454209860b53a05090c10efecae4a5a90850bd04727f4eaa9"
+ },
+ {
+  "path": "assets/high/prajurit_ultra_biru.glb",
+  "bytes": 2955888,
+  "sha256": "91bdbfa184a935680ff6ecfb7394f304449f6ba90a6e41622dec2748dab0f7ad"
+ },
+ {
+  "path": "assets/high/prajurit_ultra_merah.glb",
+  "bytes": 2955888,
+  "sha256": "a819b98a413053ddf1550663bd7b6edf3ffa5fc2c5265305ce06fc2084a8fa89"
+ },
+ {
+  "path": "assets/high/senjata_ak.glb",
+  "bytes": 74244,
+  "sha256": "55adde5d21f3ea96d1f975c4fc92ea739b6de221cf2b02128f2f69c3384460dd"
+ },
+ {
+  "path": "assets/high/senjata_awp.glb",
+  "bytes": 95684,
+  "sha256": "303bdf2b40bfb626cdbc92bcd7ad158bffc8a3fce88441a8234d69e78b0224a8"
+ },
+ {
+  "path": "assets/high/senjata_deagle.glb",
+  "bytes": 101588,
+  "sha256": "64ec46762235980cf7e58ef6071ecf4b5c76e570165c3c4c61b29935920cbeef"
+ },
+ {
+  "path": "assets/high/senjata_m4.glb",
+  "bytes": 105784,
+  "sha256": "2a6d6e1ef3a6282d01ec1687625a7a2d81cc9545015ef0cb93af16269b5bb55e"
+ },
+ {
+  "path": "assets/high/senjata_mp7.glb",
+  "bytes": 62356,
+  "sha256": "ea0656b4e05393855435d6bfcc8e0eb9dcd306459a5b430d679657af184dd4b0"
+ },
+ {
+  "path": "assets/ui/senjata-ak.webp",
+  "bytes": 9166,
+  "sha256": "4043a96a2a9d0a49268793946aa93511a51e968bc347d4f44d58f31d2e7aaa82"
+ },
+ {
+  "path": "assets/ui/senjata-awp.webp",
+  "bytes": 6438,
+  "sha256": "12f2aa78ae48ae1589ecc23eb22d427b1229f10aa654b8be641bb3079c5278a4"
+ },
+ {
+  "path": "assets/ui/senjata-deagle.webp",
+  "bytes": 10034,
+  "sha256": "38090fcada9f4f38de695832d4a84472e39ca888f725b937b51a2f8167b1fed8"
+ },
+ {
+  "path": "assets/ui/senjata-granat.webp",
+  "bytes": 7194,
+  "sha256": "7e8d780acd3c2d170f65929678ea286aa93dcef259ac66958abc933ba566f39a"
+ },
+ {
+  "path": "assets/ui/senjata-m4.webp",
+  "bytes": 7694,
+  "sha256": "f0aacd186a177c7fe0157fbaae24338b74685c495c0b343671bcf33dd7186f95"
+ },
+ {
+  "path": "assets/ui/senjata-mp7.webp",
+  "bytes": 11602,
+  "sha256": "55d4225083cf554f15819461c08e11ffc07f0446cada71a459cec93fa970e44d"
+ },
+ {
+  "path": "assets/ui/senjata-pisau.webp",
+  "bytes": 7578,
+  "sha256": "614084b0ad9fbef8ec91cbb44791dec8e0eedee000b9c9607fc3161e6c613783"
+ }
+]
