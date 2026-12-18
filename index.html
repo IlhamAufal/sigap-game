@@ -4166,18 +4166,31 @@ const raptors = Array.from({length:RAPTOR_MAX_ALIVE}, (_,i)=>makeRaptor(i));
     }, () => { /* GLB gagal: fallback prosedural tetap dipakai */ });
   }
 }
+const TREX_TUNE = {
+  legLen: 1.9,        // perkiraan panjang kaki (m); menentukan panjang langkah
+  ampWalk: 0.62,      // ayunan paha (rad) pada kecepatan jalan 4.7 m/s
+  ampPerSpeed: 0.025, // tambahan ayunan per m/s di atas jalan
+  ampMin: 0.42, ampMax: 0.80,
+  maxTurnRate: 3.2,   // rad/s batas putar badan visual
+  turnGain: 6,        // seberapa cepat mengejar arah target
+  turnAccel: 8,       // kehalusan percepatan putar
+  pivotStep: 0.7,     // m jarak langkah per rad berputar di tempat
+};
+const TREX_SIGN = {
+  tailTurn: 1,        // arah condong ekor saat belok (ekor keluar dari belokan)
+};
 // T-Rex High dari aset terkemas CGTrader (lihat LICENSES.md): model
 // skinned 13,4 ribu segitiga, material prosedural abu kecokelatan
 // (tekstur asli tidak ikut terunggah), klip roar asli. Skala x68
 // menyamai tinggi model prosedural lama 3,51 m; hitbox/skill tetap.
-// Gerak jalan/gigit/injak/seruduk prosedural ke tulang barunya.
-// Sumbu pitch tulang lokal = Y (terukur offline), rahang buka = -Y,
-// ekor yaw = Z.
 const TREX_BONES = ['pelvis','spine_001','spine_004','neck','head','jaw',
   'lupperarm','rupperarm','lforearm','rforearm',
   'lthigh','rthigh','lshin','rshin','lfoot','Bone_026',
   'tail','tail_001','tail_002','tail_003','tail_004','tail_005',
   'tail_006','tail_007','tail_008','tail_009'];
+// Tulang badan yang boleh ditimpa klip raungan (kaki/ekor selalu prosedural).
+const TREX_BODY_BONES = ['pelvis','spine_001','spine_004','neck','head','jaw',
+  'lupperarm','rupperarm','lforearm','rforearm'];
 function setupTrexModel(r, gltf){
   const model = gltf.scene;
   model.scale.setScalar(68);
@@ -4198,10 +4211,35 @@ function setupTrexModel(r, gltf){
   roar.setLoop(THREE.LoopOnce, 1);
   roar.clampWhenFinished = false;
   r.trex = { model, mixer, roar, bones, roarT:0, roarFading:false };
+  // Acuan foot planting: posisi netral telapak + orientasi rest-nya
+  // dalam ruang grup (diukur dari model, bukan ditebak).
+  r.group.updateMatrixWorld(true);
+  const gq = new THREE.Quaternion(); r.group.getWorldQuaternion(gq);
+  r.trex.footNeutral = {}; r.trex.footRestQ = {};
+  for (const [key,name] of [['l','lfoot'],['r','Bone_026']]){
+    const b = bones[name]; if (!b) continue;
+    const wp = new THREE.Vector3(); b.bone.getWorldPosition(wp);
+    r.trex.footNeutral[key] = r.group.worldToLocal(wp.clone());
+    const wq = new THREE.Quaternion(); b.bone.getWorldQuaternion(wq);
+    r.trex.footRestQ[key] = gq.clone().invert().multiply(wq);
+  }
+  trexResetMotion(r.trex);
   r.rig = { root:model, trex:true };
   setDinoHeadVisible(r, r !== allyMatch.playerDino);
 }
+// State gerak halus (dibuat ulang saat spawn/teleport).
+function trexResetMotion(t){
+  t.init = false;            // posisi/arah acuan diambil ulang di frame berikut
+  t.ph = t.ph || 0;          // fase langkah (rad), maju menurut jarak
+  t.spd = 0; t.gait = 0; t.amp = TREX_TUNE.ampWalk;
+  t.turn = 0; t.yawRate = 0; t.vyaw = 0; t.prevRot = 0;
+  t.clock = t.clock || 0;
+  t.c = { bite:0, jaw:0, flinch:0, charge:0, roarW:0, lift:0, slam:0 };
+  t.procQ = t.procQ || {}; t.feet = null; t.vx = 0; t.vz = 0;
+  t.procP = t.procP || new THREE.Vector3();
+}
 const _trexEuler = new THREE.Euler(), _trexQuat = new THREE.Quaternion();
+const _trexTmpQ = new THREE.Quaternion(), _trexTmpP = new THREE.Vector3();
 function trexBone(r, name, x=0, y=0, z=0){
   const b = r.trex.bones[name];
   if (!b) return;
@@ -4209,56 +4247,310 @@ function trexBone(r, name, x=0, y=0, z=0){
   _trexQuat.setFromEuler(_trexEuler);
   b.bone.quaternion.copy(b.restQ).multiply(_trexQuat);
 }
+// ---- helper halus (nama berawalan trex agar tidak bentrok) ----
+function trexClamp(x, a, b){ return x < a ? a : (x > b ? b : x); }
+function trexStep(a, b, x){ const t = trexClamp((x-a)/(b-a), 0, 1); return t*t*(3-2*t); }
+function trexApproach(cur, target, rate, dt){
+  return cur + (target - cur) * (1 - Math.exp(-rate*dt));
+}
+function trexAsym(cur, target, up, down, dt){   // naik cepat, turun pelan
+  return trexApproach(cur, target, target > cur ? up : down, dt);
+}
+// Gelombang paha ternormalisasi -1 (depan) .. +1 (belakang) menurut fase pm
+// (0..2pi). Telapak menapak ~ kecepatan seragam (kurang meluncur dibanding
+// sinus murni); ayunan memakai smoothstep agar ujungnya halus.
+function trexThigh(pm){
+  const HP = Math.PI / 2;
+  if (pm > HP && pm < 3*HP){
+    const u = (pm - HP) / Math.PI;
+    return 1 - 2 * (u*u*(3-2*u));
+  }
+  const us = ((pm + HP) % (Math.PI*2)) / Math.PI;
+  return -1 + 2 * (us + 0.4 * (us*us*(3-2*us) - us));
+}
+function trexWrap(a){
+  a = (a + Math.PI) % (Math.PI*2);
+  return (a < 0 ? a + Math.PI*2 : a) - Math.PI;
+}
+
 function animateTrex(r, dt){
-  const t = r.trex, f = r.fase, bob = r.bobot;
-  const bite = r.biteT, flinch = r.flinchT;
-  const charge = r.chargeT > 0 ? 1 : 0;
+  const t = r.trex;
+  if (!t || !(dt > 0)) return;
+  dt = Math.min(dt, 0.1);               // tab di-background: jangan meloncat
+  const T = TREX_TUNE, c = t.c;
+  t.clock += dt;
+
+  // ---- 1) gerak nyata: jarak tempuh & arah ----
+  const isPlayer = r === allyMatch.playerDino;
+  let dist = 0, teleported = false;
+  if (!t.init){
+    t.lx = r.pos.x; t.lz = r.pos.z; t.init = true; teleported = true;
+    t.vyaw = isPlayer ? r.group.rotation.y : r.yaw;
+    t.prevRot = t.vyaw;
+  } else {
+    dist = Math.hypot(r.pos.x - t.lx, r.pos.z - t.lz);
+    t.lx = r.pos.x; t.lz = r.pos.z;
+    if (dist > Math.max(2.5, 24*dt)){ dist = 0; teleported = true; }  // respawn
+  }
+  if (teleported){
+    t.turn = 0; t.yawRate = 0;               // gait dibiarkan mereda sendiri
+    t.vyaw = isPlayer ? r.group.rotation.y : r.yaw; t.prevRot = t.vyaw;
+  }
+  t.spd = trexApproach(t.spd, dist/dt, 10, dt);
+  if (!teleported && dt > 0){
+    t.vx = trexApproach(t.vx, (r.pos.x - (t.px ?? r.pos.x))/dt, 8, dt);
+    t.vz = trexApproach(t.vz, (r.pos.z - (t.pz ?? r.pos.z))/dt, 8, dt);
+  } else { t.vx = 0; t.vz = 0; }
+  t.px = r.pos.x; t.pz = r.pos.z;
+
+  // ---- 2) badan menoleh bertahap (dino bot; dino pemain tetap responsif) ----
+  const charging = r.chargeT > 0;
+  const windup = r.skillKind === 'roarWindup' || r.skillKind === 'stompWindup' ||
+                 r.skillKind === 'chargeWindup';
+  if (!isPlayer){
+    const err = trexWrap(r.yaw - t.vyaw);
+    const lim = T.maxTurnRate * (windup ? 1.6 : 1) * (charging ? 1.6 : 1);
+    const want = trexClamp(err * T.turnGain, -lim, lim);
+    t.yawRate = trexApproach(t.yawRate, want, T.turnAccel, dt);
+    t.vyaw = trexWrap(t.vyaw + t.yawRate * dt);
+    r.group.rotation.y = t.vyaw;
+  }
+  const rotNow = r.group.rotation.y;
+  const measuredTurn = trexWrap(rotNow - t.prevRot) / dt;
+  t.prevRot = rotNow;
+  t.turn = trexApproach(t.turn, trexClamp(measuredTurn, -6, 6), 8, dt);
+
+  // ---- 3) langkah: fase maju menurut jarak (anti meluncur) ----
+  const pivot = Math.abs(t.turn) * T.pivotStep;        // m/s setara saat berputar
+  const spdEff = t.spd + pivot;
+  const ampT = trexClamp(T.ampWalk + (spdEff - 4.7) * T.ampPerSpeed, T.ampMin, T.ampMax);
+  t.amp = trexApproach(t.amp, ampT, 4, dt);
+  const A = t.amp, k = trexClamp(A / T.ampWalk, 0.8, 1.3);
+  // Telapak diam di tanah selama separuh siklus: stride = 4 * L * sin(A).
+  const stride = 4 * T.legLen * Math.sin(A);
+  t.ph = (t.ph + (dist + pivot*dt) * Math.PI*2 / stride) % (Math.PI*2);
+  const gaitT = trexStep(0.12, 1.1, spdEff);
+  t.gait = trexApproach(t.gait, gaitT, 7, dt);
+  const g = t.gait, ph = t.ph;
+
+  // ---- 4) input skill dihaluskan ----
+  const biteRaw = r.biteT > 0 ? 1 - trexClamp(r.biteT, 0, 1) : -1;  // 0..1 (-1 = tidak)
+  const jawShape = biteRaw < 0 ? 0 : trexStep(0, 0.3, biteRaw) * (1 - trexStep(0.5, 0.8, biteRaw));
+  const lungeShape = biteRaw < 0 ? 0 : trexStep(0, 0.25, biteRaw) * (1 - trexStep(0.4, 1.0, biteRaw));
+  c.jaw = trexAsym(c.jaw, jawShape, 26, 12, dt);
+  c.bite = trexAsym(c.bite, lungeShape, 22, 9, dt);
+  c.flinch = trexAsym(c.flinch, trexClamp(r.flinchT, 0, 1), 20, 8, dt);
+  c.charge = trexApproach(c.charge, charging ? 1 : 0, charging ? 7 : 4, dt);
   const roarWindup = r.skillKind === 'roarWindup' ? 1 : 0;
-  const stompWindup = r.skillKind === 'stompWindup'
-    ? 1 - Math.max(0, r.skillT) / r.type.ability.stompWindup : 0;
+  c.roarW = trexApproach(c.roarW, roarWindup, 6, dt);
+
+  // Injak: ancang (angkat) -> hentak -> pulih, kontinu tanpa lompatan.
+  const stompWin = r.skillKind === 'stompWindup'
+    ? trexStep(0, 1, 1 - Math.max(0, r.skillT) / r.type.ability.stompWindup) : 0;
   r.stompAnimT = Math.max(0, (r.stompAnimT || 0) - dt);
-  const slam = r.stompAnimT > 0 ? Math.sin((1 - r.stompAnimT/0.45) * Math.PI) : 0;
+  let lift = stompWin, slam = 0;
+  if (r.stompAnimT > 0){
+    const u = 1 - r.stompAnimT / 0.45;
+    lift = 1 - trexStep(0, 0.22, u);
+    slam = trexStep(0.06, 0.30, u) * (1 - trexStep(0.5, 1.0, u));
+  }
+  c.lift = trexApproach(c.lift, lift, 30, dt);   // hanya meredam derau
+  c.slam = trexApproach(c.slam, slam, 30, dt);
+
+  // ---- 5) pose badan (prosedural) ----
+  const breathe = Math.sin(t.clock * 1.7) * 0.02;
+  const breath2 = Math.sin(t.clock * 1.7 - 0.6) * 0.012;
+  const pelYaw = Math.sin(ph) * 0.04 * g * k;               // putaran pinggul
+  const lean = -(0.03 + 0.04 * trexClamp((spdEff-2)/6, 0, 1)) * g - c.charge * 0.07;
+  const bobY = Math.cos(ph) * Math.cos(ph) * 0.0014 * g * (0.8 + 0.4*k);
+  trexBone(r, 'pelvis', 0,
+    lean + Math.cos(ph*2) * 0.012 * g + c.slam * 0.10,
+    pelYaw);
+  const pelvis = t.bones.pelvis;
+  if (pelvis){
+    pelvis.bone.position.copy(pelvis.restPos);
+    pelvis.bone.position.y += bobY - c.slam * 0.0012;
+  }
+  trexBone(r, 'spine_001', 0, breathe - c.charge*0.06 - c.bite*0.06, -pelYaw * 0.6);
+  trexBone(r, 'spine_004', 0,
+    breath2 - c.charge*0.10 - c.bite*0.13 + c.flinch*0.12 - c.roarW*0.10,
+    -pelYaw * 0.5);
+  // Kepala dijaga stabil: melawan condong badan & guncangan langkah.
+  const stab = -lean * 0.45;
+  const look = (Math.sin(t.clock*0.37) * 0.05 + Math.sin(t.clock*0.91) * 0.02) * (1 - g);
+  trexBone(r, 'neck', 0, stab*0.5 - c.charge*0.06 - c.bite*0.11 + c.flinch*0.10 + breath2*0.5,
+    look * 0.5);
+  trexBone(r, 'head', 0, stab*0.5 - c.bite*0.30 + c.flinch*0.22 - c.charge*0.06 + c.roarW*0.16,
+    look * 0.5);
+  trexBone(r, 'jaw', 0, -(c.jaw*0.55 + c.roarW*0.65 + c.charge*0.25), 0);
+  // Lengan kecil: ayun pasif, tertinggal dari langkah.
+  const arm = 0.18 * g;
+  trexBone(r, 'lupperarm', 0, Math.sin(ph - 0.5)*arm - c.bite*0.15, 0);
+  trexBone(r, 'rupperarm', 0, Math.sin(ph + Math.PI - 0.5)*arm - c.bite*0.15, 0);
+  trexBone(r, 'lforearm', 0, -0.15 - Math.max(0, Math.sin(ph - 0.5))*0.14*g, 0);
+  trexBone(r, 'rforearm', 0, -0.15 - Math.max(0, Math.sin(ph + Math.PI - 0.5))*0.14*g, 0);
+
+  // ---- 6) raungan: klip asli di-blend masuk/keluar dengan pose di atas ----
   if (t.roarT > 0){
-    // Klip roar asli (7 dtk) dipercepat ke ~2,3 dtk tampil, mulai dari
-    // fase rahang mulai membuka. Kaki/ekor prosedural ditumpuk sesudah
-    // mixer agar tetap melangkah bila badan bergerak.
+    // Simpan pose prosedural, biarkan mixer menimpa, lalu campur kembali.
+    for (const n of TREX_BODY_BONES){
+      const b = t.bones[n]; if (!b) continue;
+      (t.procQ[n] ||= new THREE.Quaternion()).copy(b.bone.quaternion);
+    }
+    if (pelvis) t.procP.copy(pelvis.bone.position);
     t.roarT -= dt;
     if (t.roarT < 0.35 && !t.roarFading){ t.roarFading = true; t.roar.fadeOut(0.35); }
     t.mixer.update(dt);
-  } else {
-    const breathe = Math.sin(elapsed*1.7) * 0.02;
-    trexBone(r,'pelvis', 0, -0.05*bob + slam*0.10, Math.sin(f)*0.045*bob);
-    const pelvis = t.bones.pelvis;
-    if (pelvis) pelvis.bone.position.y = pelvis.restPos.y +
-      (Math.abs(Math.cos(f))*0.0016*bob - slam*0.0012);
-    trexBone(r,'spine_001', 0, breathe - charge*0.10 - bite*0.08, 0);
-    trexBone(r,'spine_004', 0, -charge*0.14 - bite*0.16 + flinch*0.12 - roarWindup*0.10, 0);
-    trexBone(r,'neck', 0, -charge*0.10 - bite*0.14 + flinch*0.10, 0);
-    trexBone(r,'head', 0, -bite*0.38 + flinch*0.22 - charge*0.08 + roarWindup*0.16, 0);
-    trexBone(r,'jaw', 0, -(bite*0.55 + roarWindup*0.65 + charge*0.25), 0);
-    trexBone(r,'lupperarm', 0, Math.sin(f)*0.35*bob - bite*0.2, 0);
-    trexBone(r,'rupperarm', 0, Math.sin(f+Math.PI)*0.35*bob - bite*0.2, 0);
-    trexBone(r,'lforearm', 0, -0.15 - Math.max(0,Math.sin(f))*0.2*bob, 0);
-    trexBone(r,'rforearm', 0, -0.15 - Math.max(0,Math.sin(f+Math.PI))*0.2*bob, 0);
+    const elapsedRoar = 2.3 - t.roarT;
+    const w = trexStep(0, 1, Math.min(elapsedRoar / 0.18, Math.max(t.roarT, 0) / 0.35));
+    for (const n of TREX_BODY_BONES){
+      const b = t.bones[n]; if (!b) continue;
+      _trexTmpQ.copy(b.bone.quaternion);
+      b.bone.quaternion.copy(t.procQ[n]).slerp(_trexTmpQ, w);
+    }
+    if (pelvis){
+      _trexTmpP.copy(pelvis.bone.position);
+      pelvis.bone.position.copy(t.procP).lerp(_trexTmpP, w);
+    }
   }
-  // Kaki: ayun bergantian mengikuti fase langkah; kaki kanan terangkat
-  // saat ancang-ancang injak lalu menghentak turun (slam).
+
+  // ---- 7) kaki: siklus jalan + ancang/hentak injak (kaki kanan) ----
+  const TAU = Math.PI * 2, HP = Math.PI / 2;
   for (const [thigh, shin, foot, geser] of [
       ['lthigh','lshin','lfoot',0], ['rthigh','rshin','Bone_026',Math.PI]]){
-    const p = f + geser;
-    const lift = thigh === 'rthigh' ? stompWindup*0.85 - slam*0.55 : 0;
-    trexBone(r, thigh, 0, Math.sin(p)*0.52*bob + lift, 0);
-    trexBone(r, shin, 0, -(0.10 + Math.max(0,-Math.cos(p))*0.75)*bob
-      - (thigh === 'rthigh' ? stompWindup*0.7 : 0) + slam*0.3, 0);
-    trexBone(r, foot, 0, Math.sin(p+0.6)*0.38*bob
-      + (thigh === 'rthigh' ? stompWindup*0.4 - slam*0.5 : 0), 0);
+    const right = thigh === 'rthigh';
+    const p = ph + geser;
+    const pm = ((p % TAU) + TAU) % TAU;
+    const swing = pm > HP && pm < 3*HP ? (pm - HP) / Math.PI : -1;      // 0..1 saat diayun
+    const flex = swing >= 0 ? Math.pow(Math.sin(Math.PI * swing), 2) : 0;
+    const st = swing < 0 ? (((pm + HP) % TAU) / Math.PI) : 0;           // 0..1 saat menapak
+    const comp = swing < 0 ? Math.pow(Math.sin(Math.PI * st), 2) : 0;   // lutut menyerap berat
+    const gl = g * (right ? 1 - 0.85 * c.lift : 1);
+    let th = trexThigh(pm) * A * gl;
+    let kn = -(0.10 + flex * 0.78 * k + comp * 0.07) * gl;
+    let ft = Math.sin(p + 0.6) * 0.38 * k * gl;
+    if (right){
+      th += c.lift * 0.85 - c.slam * 0.55;
+      kn += -c.lift * 0.70 + c.slam * 0.30;
+      ft += c.lift * 0.40 - c.slam * 0.50;
+    }
+    trexBone(r, thigh, 0, th, 0);
+    trexBone(r, shin, 0, kn, 0);
+    trexBone(r, foot, 0, ft, 0);
   }
-  // Ekor beruas berayun menyusul langkah, fase tertinggal per ruas.
-  for (let i=0;i<10;i++){
+
+  // ---- 8) ekor: penyeimbang, tertinggal per ruas, condong saat belok ----
+  const tailAmp = 0.30 + 0.70 * g;
+  const turnLean = trexClamp(t.turn, -3, 3) * 0.012 * TREX_SIGN.tailTurn;
+  for (let i = 0; i < 10; i++){
     const name = i === 0 ? 'tail' : 'tail_00' + i;
-    trexBone(r, name, 0, 0, Math.sin(f*0.5 - i*0.45) * (0.05 + i*0.012) * (0.35+bob));
+    const mag = 0.04 + i * 0.012;
+    const swingTail = -Math.sin(ph - 0.35 - i * 0.30) * mag * g * k;     // lawan pinggul
+    const idle = Math.sin(t.clock * 0.6 - i * 0.5) * (0.012 + i * 0.003) * (1 - g * 0.6);
+    const turnPart = turnLean * (0.4 + 0.6 * i / 9);
+    trexBone(r, name, 0, 0, (swingTail + idle) * tailAmp + turnPart);
   }
+  trexPlantFeet(r, dt);
 }
+// ---- Foot planting: telapak stance terkunci di jejak dunia, swing
+// melengkung ke jejak berikutnya; pose kaki ditentukan IK dua tulang
+// (CCD di sumbu lateral) di atas pose v2, bukan ayunan sudut saja.
+const _fpA=new THREE.Vector3(),_fpB=new THREE.Vector3(),_fpC=new THREE.Vector3(),
+      _fpAxis=new THREE.Vector3(),_fpQ=new THREE.Quaternion(),_fpQ2=new THREE.Quaternion();
+const _fpQ3=new THREE.Quaternion(),_fpQ4=new THREE.Quaternion();
+function trexApplyWorldRot(bone, dq){
+  bone.parent.getWorldQuaternion(_fpQ3);
+  _fpQ4.copy(_fpQ3).invert().multiply(dq).multiply(_fpQ3);
+  bone.quaternion.premultiply(_fpQ4);
+}
+function trexLegIK(r, thigh, shin, foot, target, weight){
+  const tb=r.trex.bones[thigh], sb=r.trex.bones[shin], fb=r.trex.bones[foot];
+  if (!tb||!sb||!fb||weight<=0) return;
+  const pre=[tb,sb,fb].map(b=>b.bone.quaternion.clone());
+  const yaw=r.group.rotation.y;
+  _fpAxis.set(Math.cos(yaw),0,-Math.sin(yaw));   // sumbu lateral badan
+  for (let iter=0;iter<6;iter++){
+    for (const b of [tb,sb]){
+      r.group.updateMatrixWorld(true);
+      b.bone.getWorldPosition(_fpA); fb.bone.getWorldPosition(_fpB);
+      _fpB.sub(_fpA); _fpC.copy(target).sub(_fpA);
+      _fpB.addScaledVector(_fpAxis,-_fpB.dot(_fpAxis));
+      _fpC.addScaledVector(_fpAxis,-_fpC.dot(_fpAxis));
+      if (_fpB.lengthSq()<1e-6||_fpC.lengthSq()<1e-6) continue;
+      _fpB.normalize(); _fpC.normalize();
+      const ang=Math.atan2(_fpAxis.dot(_fpA.copy(_fpB).cross(_fpC)),_fpB.dot(_fpC));
+      if (!Number.isFinite(ang)||Math.abs(ang)<0.0005) continue;
+      _fpQ.setFromAxisAngle(_fpAxis,ang*0.92);
+      trexApplyWorldRot(b.bone,_fpQ);
+    }
+  }
+  // Telapak rata: orientasi rest mengikuti yaw badan.
+  r.group.updateMatrixWorld(true);
+  const key=foot==='lfoot'?'l':'r';
+  if (r.trex.footRestQ && r.trex.footRestQ[key]){
+    r.group.getWorldQuaternion(_fpQ);
+    _fpQ.multiply(r.trex.footRestQ[key]);        // orientasi dunia yang diinginkan
+    fb.bone.getWorldQuaternion(_fpQ2);
+    _fpQ.multiply(_fpQ2.invert());               // delta dunia
+    trexApplyWorldRot(fb.bone,_fpQ);
+  }
+  if (weight<1) [tb,sb,fb].forEach((b,i)=>b.bone.quaternion.copy(pre[i]).slerp(b.bone.quaternion,weight));
+}
+function trexPlantFeet(r, dt){
+  const t=r.trex;
+  if (!t.footNeutral || !t.footNeutral.l || !t.footNeutral.r) return;
+  const yaw=r.group.rotation.y, fx=Math.sin(yaw), fz=Math.cos(yaw);
+  const neutral=key=>{
+    const n=t.footNeutral[key], c=Math.cos(yaw), s2=Math.sin(yaw);
+    return new THREE.Vector3(r.pos.x + n.x*c + n.z*s2, r.pos.y + n.y,
+                             r.pos.z - n.x*s2 + n.z*c);
+  };
+  if (!t.feet){
+    t.feet={ l:{plant:neutral('l'),swing:0,from:null,to:null,dur:0.4},
+             r:{plant:neutral('r'),swing:0,from:null,to:null,dur:0.4} };
+  }
+  const speed=Math.hypot(t.vx,t.vz);
+  const moving=speed>0.35 || Math.abs(t.turn)>0.25;
+  for (const key of ['l','r']){
+    const f=t.feet[key], other=t.feet[key==='l'?'r':'l'];
+    if (f.swing>0){
+      f.swing+=dt/f.dur;
+      if (f.swing>=1){ f.swing=0; f.plant.copy(f.to); }
+    } else {
+      const n=neutral(key);
+      const errF=(n.x-f.plant.x)*fx+(n.z-f.plant.z)*fz;   // jejak tertinggal di belakang pinggul
+      const errL=Math.abs((n.x-f.plant.x)*fz-(n.z-f.plant.z)*fx);
+      const errStop=Math.hypot(n.x-f.plant.x,n.z-f.plant.z);
+      const thresh=0.32;
+      const want=moving ? (errF>thresh||errL>0.55) : errStop>0.28;
+      if (want && (other.swing===0 || errF>thresh+0.35)){
+        f.from=f.plant.clone();
+        f.dur=trexClamp(1.05/(speed+2.0),0.24,0.55);
+        f.to=neutral(key); f.to.x+=t.vx*(f.dur+0.20); f.to.z+=t.vz*(f.dur+0.20);   // mendarat di depan pinggul
+        const step=Math.hypot(f.to.x-f.from.x,f.to.z-f.from.z);
+        if (step>2.4){ f.to.x=f.from.x+(f.to.x-f.from.x)*2.4/step;
+                       f.to.z=f.from.z+(f.to.z-f.from.z)*2.4/step; }
+        f.to.y=r.pos.y+t.footNeutral[key].y;
+        f.swing=0.0001;
+      }
+    }
+    // posisi telapak saat ini
+    let target;
+    if (f.swing>0){
+      const u=trexClamp(f.swing,0,1), e=u*u*(3-2*u);
+      target=f.from.clone().lerp(f.to,e);
+      target.y+=Math.sin(u*Math.PI)*(0.22+speed*0.03);
+    } else target=f.plant.clone();
+    f.target=target;
+  }
+  // geser bobot badan ke kaki stance
+  const stanceSide=t.feet.l.swing>0?1:(t.feet.r.swing>0?-1:0);
+  t.model.position.x=trexApproach(t.model.position.x,stanceSide*0.05*t.gait,6,dt);
+  const wR=1-Math.max(t.c.lift,t.c.slam);   // injak mengalahkan planting kanan
+  trexLegIK(r,'lthigh','lshin','lfoot',t.feet.l.target,1);
+  trexLegIK(r,'rthigh','rshin','Bone_026',t.feet.r.target,Math.max(0,wR));
+}
+
 function setDinoHeadVisible(r, visible){
   if (!r || !r.rig) return;
   if (r.trex){ r.trex.model.visible = visible; return; }
