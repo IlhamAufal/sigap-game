@@ -857,9 +857,9 @@ function arenaMat(color){
 // sekali, tidak ada bagian visual yang menonjol keluar hitbox.
 // Semua bagian digabung per material (merged) jadi draw call tetap
 // sedikit; jalan di Low dan High (tekstur dibuat lokal, nol unduhan).
-function crateCanvasTexture(draw){
-  const cv = document.createElement('canvas'); cv.width = cv.height = 512;
-  draw(cv.getContext('2d'), 512);
+function crateCanvasTexture(draw, size = 512){
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  draw(cv.getContext('2d'), size);
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
@@ -985,6 +985,225 @@ function crateMat(kind, tint){
     const tex = kind === 'olive' ? oliveTex : kind === 'container' ? containerTex : woodTex;
     m = new THREE.MeshLambertMaterial({map:tex, color:tint});
     crateMats.set(key, m);
+  }
+  return m;
+}
+
+
+// ---------- Tekstur dinding/bangunan prosedural ----------
+// Fasad gudang/depo, bata gang bergrafiti, beton perimeter/pilar,
+// pos jaga sudut, rak buku + panel kayu perpustakaan, batu lembah:
+// semua canvas buatan sendiri, nol unduhan. Basis terang agar tint
+// warna bangunan lama tetap menentukan warna akhir. High 512,
+// Low 256. Visual rata persis collider lama.
+const WALL_TEX_SIZE = isHighGfx() ? 512 : 256;
+function wallStains(cx,S,rnd,n,alpha){
+  for(let i=0;i<n;i++){
+    cx.fillStyle=`rgba(52,50,42,${alpha*(0.4+rnd()*0.6)})`;
+    cx.beginPath();cx.ellipse(rnd()*S,rnd()*S,16+rnd()*80,10+rnd()*46,rnd()*3,0,Math.PI*2);cx.fill();
+  }
+  const g=cx.createLinearGradient(0,S*0.8,0,S);
+  g.addColorStop(0,'rgba(48,44,36,0)');g.addColorStop(1,'rgba(48,44,36,0.42)');
+  cx.fillStyle=g;cx.fillRect(0,S*0.8,S,S*0.2);
+}
+const facadeTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(135711);
+  cx.fillStyle='#e8e6da';cx.fillRect(0,0,S,S);
+  // panel beton: nat vertikal + horizontal, tone per panel
+  const cols=4,rows=3,pw=S/cols,ph=S/rows;
+  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+    const t=0.9+rnd()*0.18;
+    cx.fillStyle=`rgb(${Math.round(232*t)},${Math.round(230*t)},${Math.round(218*t)})`;
+    cx.fillRect(i*pw+2,j*ph+2,pw-4,ph-4);
+  }
+  cx.strokeStyle='rgba(90,92,84,0.65)';cx.lineWidth=3;
+  for(let i=0;i<=cols;i++){cx.beginPath();cx.moveTo(i*pw,0);cx.lineTo(i*pw,S);cx.stroke();}
+  for(let j=0;j<=rows;j++){cx.beginPath();cx.moveTo(0,j*ph);cx.lineTo(S,j*ph);cx.stroke();}
+  // garis trim atas + shutter bawah sebagian panel
+  cx.fillStyle='rgba(70,110,60,0.85)';cx.fillRect(0,0,S,S*0.045);
+  cx.fillStyle='rgba(240,244,220,0.5)';cx.fillRect(0,S*0.045,S,3);
+  for(let i=0;i<cols;i++)if(rnd()<0.55){
+    const x=i*pw+pw*0.16,y=S-ph*0.86,w=pw*0.68,h=ph*0.8;
+    cx.fillStyle='#9aa096';cx.fillRect(x,y,w,h);
+    cx.strokeStyle='rgba(60,64,58,0.7)';cx.lineWidth=2;
+    for(let yy=y+6;yy<y+h-4;yy+=S*0.028){cx.beginPath();cx.moveTo(x+3,yy);cx.lineTo(x+w-3,yy);cx.stroke();}
+    cx.strokeStyle='rgba(40,44,40,0.85)';cx.lineWidth=4;cx.strokeRect(x,y,w,h);
+  }
+  for(let n=0;n<1600;n++){cx.fillStyle=rnd()<0.5?'rgba(100,102,92,0.14)':'rgba(255,255,248,0.16)';
+    cx.fillRect(rnd()*S,rnd()*S,2+rnd()*4,2+rnd()*4);}
+  wallStains(cx,S,rnd,26,0.10);
+}, WALL_TEX_SIZE);
+const brickTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(246802);
+  cx.fillStyle='#8a7a68';cx.fillRect(0,0,S,S);
+  const bh=S/12,bw=S/4;
+  for(let j=0;j<12;j++){
+    const off=(j%2)*bw/2;
+    for(let i=-1;i<5;i++){
+      const t=0.82+rnd()*0.36;
+      cx.fillStyle=`rgb(${Math.round(168*t)},${Math.round(104*t)},${Math.round(78*t)})`;
+      cx.fillRect(i*bw+off+3,j*bh+3,bw-6,bh-6);
+      cx.fillStyle='rgba(255,230,200,0.14)';cx.fillRect(i*bw+off+3,j*bh+3,bw-6,4);
+    }
+  }
+  // grafiti orisinal SIGAP
+  cx.save();cx.translate(S*0.5,S*0.52);cx.rotate(-0.05);
+  cx.font=`900 ${S*0.19}px system-ui,sans-serif`;cx.textAlign='center';
+  cx.lineWidth=S*0.028;cx.strokeStyle='rgba(24,40,20,0.9)';
+  cx.strokeText('SIGAP',0,0);
+  cx.fillStyle='rgba(188,249,107,0.92)';cx.fillText('SIGAP',0,0);
+  cx.font=`800 ${S*0.055}px system-ui,sans-serif`;
+  cx.fillStyle='rgba(255,210,63,0.9)';cx.fillText('ARENA SHOOTER',0,S*0.1);
+  cx.restore();
+  for(let n=0;n<22;n++){ // coretan cat tipis
+    cx.strokeStyle=`rgba(${rnd()<0.5?'188,249,107':'255,210,63'},${0.16+rnd()*0.2})`;
+    cx.lineWidth=2+rnd()*4;const x=rnd()*S,y=rnd()*S;
+    cx.beginPath();cx.moveTo(x,y);cx.lineTo(x+(rnd()-0.5)*S*0.3,y+(rnd()-0.5)*S*0.12);cx.stroke();
+  }
+  wallStains(cx,S,rnd,20,0.13);
+}, WALL_TEX_SIZE);
+const concreteTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(1122334);
+  cx.fillStyle='#dcdccf';cx.fillRect(0,0,S,S);
+  const rows=4,ph=S/rows;
+  for(let j=0;j<rows;j++){
+    const t=0.9+rnd()*0.16;
+    cx.fillStyle=`rgb(${Math.round(220*t)},${Math.round(220*t)},${Math.round(207*t)})`;
+    cx.fillRect(0,j*ph+2,S,ph-4);
+    cx.fillStyle='rgba(96,98,88,0.7)';cx.fillRect(0,j*ph-2,S,4);
+    // lubang bekisting
+    cx.fillStyle='rgba(80,82,74,0.55)';
+    for(const fx of [0.18,0.5,0.82]){cx.beginPath();cx.arc(S*fx,j*ph+ph/2,S*0.014,0,Math.PI*2);cx.fill();}
+  }
+  for(let n=0;n<2400;n++){cx.fillStyle=rnd()<0.5?'rgba(110,112,100,0.15)':'rgba(255,255,250,0.15)';
+    cx.fillRect(rnd()*S,rnd()*S,2+rnd()*4,2+rnd()*4);}
+  // retak rambut
+  cx.strokeStyle='rgba(84,86,76,0.55)';cx.lineCap='round';
+  for(let i=0;i<7;i++){let x=rnd()*S,y=rnd()*S,a=rnd()*6.28;cx.lineWidth=1.4;
+    cx.beginPath();cx.moveTo(x,y);
+    for(let k=0;k<7;k++){a+=(rnd()-0.5)*1.1;x+=Math.cos(a)*S*0.05;y+=Math.sin(a)*S*0.05;cx.lineTo(x,y);}
+    cx.stroke();}
+  wallStains(cx,S,rnd,24,0.11);
+}, WALL_TEX_SIZE);
+const guardTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(556677);
+  cx.fillStyle='#7fae72';cx.fillRect(0,0,S,S);
+  const rows=3,ph=S/rows;
+  for(let j=0;j<rows;j++){
+    const t=0.88+rnd()*0.2;
+    cx.fillStyle=`rgb(${Math.round(127*t)},${Math.round(174*t)},${Math.round(114*t)})`;
+    cx.fillRect(0,j*ph+2,S,ph-4);
+  }
+  // jendela pos jaga baris atas
+  for(let i=0;i<3;i++){
+    const x=S*(0.08+i*0.32),y=S*0.09,w=S*0.24,h=S*0.2;
+    cx.fillStyle='#24302a';cx.fillRect(x-4,y-4,w+8,h+8);
+    const g=cx.createLinearGradient(x,y,x,y+h);
+    g.addColorStop(0,'#ffe9a8');g.addColorStop(1,'#c98a34');
+    cx.fillStyle=g;cx.fillRect(x,y,w,h);
+    cx.fillStyle='rgba(24,32,26,0.85)';cx.fillRect(x+w/2-2,y,4,h);
+  }
+  cx.fillStyle='rgba(238,244,220,0.9)';
+  cx.font=`900 ${S*0.085}px system-ui,sans-serif`;cx.textAlign='center';
+  cx.fillText('POS JAGA',S/2,S*0.47);
+  cx.fillStyle='rgba(30,60,28,0.85)';cx.fillRect(0,S*0.52,S,S*0.03);
+  wallStains(cx,S,rnd,18,0.10);
+}, WALL_TEX_SIZE);
+const booksTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(998811);
+  cx.fillStyle='#4a3420';cx.fillRect(0,0,S,S);
+  const rows=4,rh=S/rows;
+  const cols=['#8a3b2e','#2e5a6b','#c8a03c','#4a6b3a','#6b3a5a','#a85a2e','#3a4a7a','#7a2e3a','#d8c8a0'];
+  for(let j=0;j<rows;j++){
+    let x=S*0.03;
+    const y=j*rh+rh*0.1,h=rh*0.78;
+    while(x<S*0.95){
+      const w=S*(0.028+rnd()*0.045),hh=h*(0.82+rnd()*0.18);
+      cx.fillStyle=cols[Math.floor(rnd()*cols.length)];
+      cx.fillRect(x,y+h-hh,w,hh);
+      cx.fillStyle='rgba(255,240,200,0.75)';
+      cx.fillRect(x+2,y+h-hh+hh*0.14,w-4,3);
+      cx.fillRect(x+2,y+h-hh+hh*0.8,w-4,3);
+      cx.fillStyle='rgba(0,0,0,0.28)';cx.fillRect(x+w-3,y+h-hh,3,hh);
+      x+=w+S*0.006;
+      if(rnd()<0.07)x+=S*0.05; // celah rak
+    }
+    cx.fillStyle='#5d4026';cx.fillRect(0,j*rh+rh*0.9,S,rh*0.1);
+    cx.fillStyle='rgba(255,220,170,0.25)';cx.fillRect(0,j*rh+rh*0.9,S,3);
+  }
+  cx.fillStyle='rgba(30,20,10,0.35)';cx.fillRect(0,0,S*0.025,S);cx.fillRect(S*0.975,0,S*0.025,S);
+}, WALL_TEX_SIZE);
+const woodPanelTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(334455);
+  cx.fillStyle='#8a6844';cx.fillRect(0,0,S,S);
+  const cols=4,pw=S/cols;
+  for(let i=0;i<cols;i++){
+    const t=0.85+rnd()*0.3;
+    cx.fillStyle=`rgb(${Math.round(150*t)},${Math.round(112*t)},${Math.round(72*t)})`;
+    cx.fillRect(i*pw+3,3,pw-6,S-6);
+    for(let g=0;g<22;g++){
+      const gx=i*pw+rnd()*pw;
+      cx.strokeStyle=rnd()<0.7?'rgba(90,60,32,0.4)':'rgba(220,180,128,0.35)';
+      cx.lineWidth=1+rnd()*1.6;cx.beginPath();
+      for(let y=0;y<=S;y+=32)cx.lineTo(gx+Math.sin(y*0.02+g)*2.4,y);
+      cx.stroke();
+    }
+    cx.strokeStyle='rgba(64,42,22,0.85)';cx.lineWidth=5;
+    cx.strokeRect(i*pw+8,S*0.06,pw-16,S*0.4);
+    cx.strokeRect(i*pw+8,S*0.54,pw-16,S*0.4);
+  }
+  wallStains(cx,S,rnd,12,0.08);
+}, WALL_TEX_SIZE);
+const rockTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(667788);
+  cx.fillStyle='#9a8d78';cx.fillRect(0,0,S,S);
+  for(let n=0;n<90;n++){ // faset batu
+    const x=rnd()*S,y=rnd()*S,r=S*(0.05+rnd()*0.16),t=0.78+rnd()*0.44;
+    cx.fillStyle=`rgba(${Math.round(154*t)},${Math.round(141*t)},${Math.round(120*t)},0.75)`;
+    cx.beginPath();
+    for(let k=0;k<6;k++){const a=k/6*6.28+rnd()*0.5;
+      const px=x+Math.cos(a)*r,py=y+Math.sin(a)*r*0.75;
+      k?cx.lineTo(px,py):cx.moveTo(px,py);}
+    cx.closePath();cx.fill();
+    cx.strokeStyle='rgba(70,62,48,0.45)';cx.lineWidth=2;cx.stroke();
+  }
+  cx.strokeStyle='rgba(56,50,40,0.65)';cx.lineCap='round';
+  for(let i=0;i<10;i++){let x=rnd()*S,y=rnd()*S,a=rnd()*6.28;cx.lineWidth=1.6+rnd()*1.6;
+    cx.beginPath();cx.moveTo(x,y);
+    for(let k=0;k<8;k++){a+=(rnd()-0.5)*1.2;x+=Math.cos(a)*S*0.045;y+=Math.sin(a)*S*0.045;cx.lineTo(x,y);}
+    cx.stroke();}
+  for(let n=0;n<46;n++){ // lumut
+    cx.fillStyle=`rgba(86,116,58,${0.14+rnd()*0.26})`;
+    cx.beginPath();cx.ellipse(rnd()*S,S*0.45+rnd()*S*0.55,8+rnd()*42,5+rnd()*20,rnd()*3,0,Math.PI*2);cx.fill();
+  }
+  wallStains(cx,S,rnd,16,0.12);
+}, WALL_TEX_SIZE);
+const roofTex = crateCanvasTexture((cx,S)=>{
+  const rnd=crateRng(221100);
+  cx.fillStyle='#c9c9c2';cx.fillRect(0,0,S,S);
+  const n=3,t=S/n;
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+    const tone=0.88+rnd()*0.2;
+    cx.fillStyle=`rgb(${Math.round(201*tone)},${Math.round(201*tone)},${Math.round(194*tone)})`;
+    cx.fillRect(i*t+3,j*t+3,t-6,t-6);
+  }
+  cx.strokeStyle='rgba(90,92,86,0.7)';cx.lineWidth=4;
+  for(let i=0;i<=n;i++){cx.beginPath();cx.moveTo(i*t,0);cx.lineTo(i*t,S);cx.stroke();
+    cx.beginPath();cx.moveTo(0,i*t);cx.lineTo(S,i*t);cx.stroke();}
+  for(let n2=0;n2<2000;n2++){cx.fillStyle=rnd()<0.5?'rgba(100,102,96,0.16)':'rgba(255,255,250,0.14)';
+    cx.fillRect(rnd()*S,rnd()*S,2+rnd()*4,2+rnd()*4);}
+  wallStains(cx,S,rnd,22,0.14);
+}, WALL_TEX_SIZE);
+const wallMats = new Map();
+function wallMat(kind, tint){
+  const key = kind + ':' + tint;
+  let m = wallMats.get(key);
+  if (!m){
+    const tex = {facade:facadeTex, brick:brickTex, concrete:concreteTex,
+      guard:guardTex, books:booksTex, woodpanel:woodPanelTex,
+      rock:rockTex, roof:roofTex}[kind] || facadeTex;
+    m = new THREE.MeshLambertMaterial({map:tex, color:tint});
+    wallMats.set(key, m);
   }
   return m;
 }
@@ -1229,7 +1448,9 @@ function flushCrateBatch(){
       const g = new THREE.BoxGeometry(w,h,d);
       if (uvRep !== 1){
         const u = g.attributes.uv;
-        for (let i=0;i<u.count;i++) u.setX(i, u.getX(i)*uvRep);
+        const ru = Array.isArray(uvRep) ? uvRep[0] : uvRep;
+        const rv = Array.isArray(uvRep) ? uvRep[1] : 1;
+        for (let i=0;i<u.count;i++){ u.setX(i, u.getX(i)*ru); u.setY(i, u.getY(i)*rv); }
       }
       if (rx) g.rotateX(rx);
       if (ry) g.rotateY(ry);
@@ -1339,6 +1560,10 @@ function pushBoxMesh(x,y,z,w,h,d,color){
 function box(x,y,z,w,h,d,color,opts){
   const m = (opts && opts.kind)
     ? (addCrateVisual(x,y,z,w,h,d,opts.kind), boxBatch ? null : (flushCrateBatch(), null))
+    : (opts && opts.tex)
+    ? (cratePart(wallMat(opts.tex, color), w,h,d,x,y,z, 0,0,0,
+        [Math.max(0.4, Math.max(w,d)/4.5), Math.max(0.4, h/4.5)]),
+       boxBatch ? null : (flushCrateBatch(), null))
     : pushBoxMesh(x,y,z,w,h,d,color);
   const c = {minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,top:y+h/2,bottom:y-h/2,color};
   if (opts && opts.mm === false) c.mm = false;
@@ -1358,24 +1583,24 @@ function wallX(cx, z, len, h, color, openings = []){
   let cur = -len/2;
   for (const o of sorted){
     const a = o.at - o.width/2, b = o.at + o.width/2;
-    if (a > cur) box(cx+(cur+a)/2, h/2, z, a-cur, h, t, color);
-    if (o.bottom > 0) box(cx+o.at, o.bottom/2, z, o.width, o.bottom, t, color);
-    if (o.top < h) box(cx+o.at, (o.top+h)/2, z, o.width, h-o.top, t, color);
+    if (a > cur) box(cx+(cur+a)/2, h/2, z, a-cur, h, t, color, {tex:'facade'});
+    if (o.bottom > 0) box(cx+o.at, o.bottom/2, z, o.width, o.bottom, t, color, {tex:'facade'});
+    if (o.top < h) box(cx+o.at, (o.top+h)/2, z, o.width, h-o.top, t, color, {tex:'facade'});
     cur = Math.max(cur, b);
   }
-  if (cur < len/2) box(cx+(cur+len/2)/2, h/2, z, len/2-cur, h, t, color);
+  if (cur < len/2) box(cx+(cur+len/2)/2, h/2, z, len/2-cur, h, t, color, {tex:'facade'});
 }
 function wallZ(x, cz, len, h, color, openings = []){
   const t = 0.6, sorted = [...openings].sort((a,b)=>a.at-b.at);
   let cur = -len/2;
   for (const o of sorted){
     const a = o.at - o.width/2, b = o.at + o.width/2;
-    if (a > cur) box(x, h/2, cz+(cur+a)/2, t, h, a-cur, color);
-    if (o.bottom > 0) box(x, o.bottom/2, cz+o.at, t, o.bottom, o.width, color);
-    if (o.top < h) box(x, (o.top+h)/2, cz+o.at, t, h-o.top, o.width, color);
+    if (a > cur) box(x, h/2, cz+(cur+a)/2, t, h, a-cur, color, {tex:'facade'});
+    if (o.bottom > 0) box(x, o.bottom/2, cz+o.at, t, o.bottom, o.width, color, {tex:'facade'});
+    if (o.top < h) box(x, (o.top+h)/2, cz+o.at, t, h-o.top, o.width, color, {tex:'facade'});
     cur = Math.max(cur, b);
   }
-  if (cur < len/2) box(x, h/2, cz+(cur+len/2)/2, t, h, len/2-cur, color);
+  if (cur < len/2) box(x, h/2, cz+(cur+len/2)/2, t, h, len/2-cur, color, {tex:'facade'});
 }
 // Bangunan low-poly orisinal: 4 dinding berbukaan, atap datar + parapet,
 // partisi dalam opsional, peti dalam, papan nama dan kanopi pintu.
@@ -1388,28 +1613,28 @@ function building(cfg){
   wallZ(x-w/2, z, d, h, color, op.west || []);
   wallZ(x+w/2, z, d, h, color, op.east || []);
   // atap: permukaan atas rata h (bisa diinjak dari tangga), tidak di minimap
-  box(x, h-0.2, z, w+0.8, 0.4, d+0.8, roof, {mm:false});
+  box(x, h-0.2, z, w+0.8, 0.4, d+0.8, roof, {mm:false, tex:'roof'});
   // parapet tepi atap, dengan celah opsional untuk tangga
   const pw = w+0.8, pd = d+0.8, py = h+0.325;
   const parapetX = (zz, gap) => {
-    if (!gap){ box(x, py, zz, pw, 0.65, 0.35, roof); return; }
+    if (!gap){ box(x, py, zz, pw, 0.65, 0.35, roof, {tex:'concrete'}); return; }
     const a = gap.at-gap.width/2, b = gap.at+gap.width/2;
-    if (a > -pw/2) box(x+(-pw/2+a)/2, py, zz, a+pw/2, 0.65, 0.35, roof);
-    if (b < pw/2) box(x+(b+pw/2)/2, py, zz, pw/2-b, 0.65, 0.35, roof);
+    if (a > -pw/2) box(x+(-pw/2+a)/2, py, zz, a+pw/2, 0.65, 0.35, roof, {tex:'concrete'});
+    if (b < pw/2) box(x+(b+pw/2)/2, py, zz, pw/2-b, 0.65, 0.35, roof, {tex:'concrete'});
   };
   const parapetZ = (xx, gap) => {
-    if (!gap){ box(xx, py, z, 0.35, 0.65, pd, roof); return; }
+    if (!gap){ box(xx, py, z, 0.35, 0.65, pd, roof, {tex:'concrete'}); return; }
     const a = gap.at-gap.width/2, b = gap.at+gap.width/2;
-    if (a > -pd/2) box(xx, py, z+(-pd/2+a)/2, 0.35, 0.65, a+pd/2, roof);
-    if (b < pd/2) box(xx, py, z+(b+pd/2)/2, 0.35, 0.65, pd/2-b, roof);
+    if (a > -pd/2) box(xx, py, z+(-pd/2+a)/2, 0.35, 0.65, a+pd/2, roof, {tex:'concrete'});
+    if (b < pd/2) box(xx, py, z+(b+pd/2)/2, 0.35, 0.65, pd/2-b, roof, {tex:'concrete'});
   };
   const gap = cfg.roofGap || {};
   parapetX(z-pd/2+0.175, gap.north); parapetX(z+pd/2-0.175, gap.south);
   parapetZ(x-pw/2+0.175, gap.west);  parapetZ(x+pw/2-0.175, gap.east);
   if (cfg.partition){
     const p = cfg.partition;
-    if (p.axis === 'x') box(x+p.at, 1.6, z+p.center, 0.5, 3.2, p.len, color);
-    else box(x+p.center, 1.6, z+p.at, p.len, 3.2, 0.5, color);
+    if (p.axis === 'x') box(x+p.at, 1.6, z+p.center, 0.5, 3.2, p.len, color, {tex:'woodpanel'});
+    else box(x+p.center, 1.6, z+p.at, p.len, 3.2, 0.5, color, {tex:'woodpanel'});
   }
   for (const [dx,dz,size,height,c] of (cfg.crates || []))
     box(x+dx, height/2, z+dz, size, height, size, c || 0xb08954, {kind:'wood'});
@@ -1437,8 +1662,8 @@ function stairs(x, z, dirX, dirZ, steps, rise, run, width, color){
   for (let i=0;i<steps;i++){
     const top = (i+1)*rise, along = (i+0.5)*run;
     const cx = x + dirX*along, cz = z + dirZ*along;
-    if (dirX !== 0) box(cx, top/2, cz, run, top, width, color);
-    else box(cx, top/2, cz, width, top, run, color);
+    if (dirX !== 0) box(cx, top/2, cz, run, top, width, color, {tex:'concrete'});
+    else box(cx, top/2, cz, width, top, run, color, {tex:'concrete'});
   }
   flushBatch();
 }
@@ -1682,14 +1907,38 @@ function registerSniperSpot(t){
     rim.rotation.x = -Math.PI/2; rim.position.set(mx, 0.055, mz);
     rim.matrixAutoUpdate = false; rim.updateMatrix(); mapParent.add(rim);
   }
-  // perimeter walls
+  // perimeter walls: beton bertekstur + trim + pagar visual di atas
+  // (tiang/rel decor saja, tanpa collider, tidak mengubah gameplay)
   const wallC = 0xe4e7d6, trimC = 0x2e6b1e;
-  box(0,2.5,-ARENA-1, ARENA*2+4,5,2, wallC); box(0,2.5,ARENA+1, ARENA*2+4,5,2, wallC);
-  box(-ARENA-1,2.5,0, 2,5,ARENA*2+4, wallC); box(ARENA+1,2.5,0, 2,5,ARENA*2+4, wallC);
+  beginBatch();
+  box(0,2.5,-ARENA-1, ARENA*2+4,5,2, wallC, {tex:'concrete'});
+  box(0,2.5,ARENA+1, ARENA*2+4,5,2, wallC, {tex:'concrete'});
+  box(-ARENA-1,2.5,0, 2,5,ARENA*2+4, wallC, {tex:'concrete'});
+  box(ARENA+1,2.5,0, 2,5,ARENA*2+4, wallC, {tex:'concrete'});
   box(0,5.15,-ARENA-1, ARENA*2+4,0.3,2.2, trimC); box(0,5.15,ARENA+1, ARENA*2+4,0.3,2.2, trimC);
   box(-ARENA-1,5.15,0, 2.2,0.3,ARENA*2+4, trimC); box(ARENA+1,5.15,0, 2.2,0.3,ARENA*2+4, trimC);
+  for (let t=-ARENA+2; t<ARENA; t+=6){
+    decorBox(t,5.75,-ARENA-1, 0.12,0.9,0.12, 0x3a4038);
+    decorBox(t,5.75, ARENA+1, 0.12,0.9,0.12, 0x3a4038);
+    decorBox(-ARENA-1,5.75,t, 0.12,0.9,0.12, 0x3a4038);
+    decorBox( ARENA+1,5.75,t, 0.12,0.9,0.12, 0x3a4038);
+  }
+  decorBox(0,6.18,-ARENA-1, ARENA*2+4,0.08,0.08, 0x565e52);
+  decorBox(0,6.18, ARENA+1, ARENA*2+4,0.08,0.08, 0x565e52);
+  decorBox(-ARENA-1,6.18,0, 0.08,0.08,ARENA*2+4, 0x565e52);
+  decorBox( ARENA+1,6.18,0, 0.08,0.08,ARENA*2+4, 0x565e52);
+  decorBox(0,5.78,-ARENA-1, ARENA*2+4,0.05,0.05, 0x454c44);
+  decorBox(0,5.78, ARENA+1, ARENA*2+4,0.05,0.05, 0x454c44);
+  decorBox(-ARENA-1,5.78,0, 0.05,0.05,ARENA*2+4, 0x454c44);
+  decorBox( ARENA+1,5.78,0, 0.05,0.05,ARENA*2+4, 0x454c44);
+  // menara sudut hijau: pos jaga bertekstur + atap decor
   [[-ARENA+3,-ARENA+3],[ARENA-3,-ARENA+3],[-ARENA+3,ARENA-3],[ARENA-3,ARENA-3]]
-    .forEach(([x,z])=> box(x,3.5,z, 4,7,4, 0x2e6b1e));
+    .forEach(([x,z])=>{
+      box(x,3.5,z, 4,7,4, 0xffffff, {tex:'guard'});
+      decorBox(x,7.25,z, 4.7,0.5,4.7, 0x2e4a2a);
+      decorBox(x,7.75,z, 3.4,0.5,3.4, 0x243d22);
+    });
+  flushBatch();
 
   // --- Gudang sudut (bisa dimasuki, dua pintu, jendela, partisi, atap) ---
   const wh = {w:20, d:16, h:4.8};
@@ -1760,10 +2009,10 @@ function registerSniperSpot(t){
   const alleyC = 0xb8bfa8;
   // panjang 8: ujung dinding berhenti sebelum gudang kecil tepi,
   // tidak menembus masuk dan membuat kantong jebakan di dalamnya
-  box(-14,1.1,-32, 0.6,2.2,8, alleyC); box(14,1.1,-32, 0.6,2.2,8, alleyC);
-  box(-14,1.1, 32, 0.6,2.2,8, alleyC); box(14,1.1, 32, 0.6,2.2,8, alleyC);
-  box(-32,1.1,-14, 8,2.2,0.6, alleyC); box(32,1.1,-14, 8,2.2,0.6, alleyC);
-  box(-32,1.1, 14, 8,2.2,0.6, alleyC); box(32,1.1, 14, 8,2.2,0.6, alleyC);
+  box(-14,1.1,-32, 0.6,2.2,8, 0xffffff, {tex:'brick'}); box(14,1.1,-32, 0.6,2.2,8, 0xffffff, {tex:'brick'});
+  box(-14,1.1, 32, 0.6,2.2,8, 0xffffff, {tex:'brick'}); box(14,1.1, 32, 0.6,2.2,8, 0xffffff, {tex:'brick'});
+  box(-32,1.1,-14, 8,2.2,0.6, 0xffffff, {tex:'brick'}); box(32,1.1,-14, 8,2.2,0.6, 0xffffff, {tex:'brick'});
+  box(-32,1.1, 14, 8,2.2,0.6, 0xffffff, {tex:'brick'}); box(32,1.1, 14, 8,2.2,0.6, 0xffffff, {tex:'brick'});
   flushBatch();
 
   // --- Plaza tengah: blok monumen, peti, barikade, pilar, platform ---
@@ -1776,7 +2025,14 @@ function registerSniperSpot(t){
   [[-19,0],[19,0]].forEach(([x,z])=> box(x,1.25,z, 2.2,2.5,5, block, {kind:'container'}));
   [[0,-19],[0,19]].forEach(([x,z])=> box(x,1.25,z, 5,2.5,2.2, block, {kind:'container'}));
   [[-8,-24],[8,24],[-24,8],[24,-8]].forEach(([x,z])=> box(x,0.6,z, 4.5,1.2,2, crate, {kind:'wood'}));
-  [[-24,-8],[24,8],[-8,24],[8,-24]].forEach(([x,z])=> box(x,1.8,z, 2,3.6,2, 0x4a5243));
+  [[-24,-8],[24,8],[-8,24],[8,-24]].forEach(([x,z])=>{
+    box(x,1.8,z, 2,3.6,2, 0x8a9484, {tex:'concrete'});
+    decorBox(x,3.72,z, 2.3,0.24,2.3, 0x2e6b1e);          // trim kepala pilar
+    decorBox(x,0.18,z, 2.3,0.36,2.3, 0x3a4038);          // alas pilar
+    decorBox(x,3.35,z, 0.5,0.28,0.5, 0xffd23f);          // lampu pilar
+    decorBox(x,2.2,z+1.03, 1.1,0.7,0.06, 0xbcf96b);      // plakat SIGAP
+    decorBox(x,2.2,z-1.03, 1.1,0.7,0.06, 0xbcf96b);
+  });
   [[-10,-21.5],[10,21.5],[-10,21.5],[10,-21.5]].forEach(([x,z])=> box(x,1,z, 3,2,3, accent, {kind:'olive'}));
   flushBatch();
   // Menara tinggi spot sniper: tengah plaza (pengganti monumen kuning,
@@ -1944,7 +2200,8 @@ function buildAllyMap(data){
     const kind = (b.nama || '').startsWith('peti') ? 'wood'
                : (b.nama || '').startsWith('kontainer') ? 'container' : null;
     box(b.pos[0], b.pos[1], b.pos[2], b.size[0], b.size[1], b.size[2],
-        Number.isFinite(color) ? color : 0x6f6a5e, kind ? {kind} : undefined);
+        Number.isFinite(color) ? color : 0x6f6a5e,
+        kind ? {kind} : {tex:'rock'});
   }
   flushBatch();
   plantTrees(allyMapGroup, allyColliders, [
@@ -2022,10 +2279,13 @@ const bombMesh = new THREE.Group();
   }
   beginBatch();
   for (const [x,z,w,d,h] of MAP_BOMB.boxes){
-    const color = h >= 6 ? (w >= 8 && d >= 8 ? 0x5b4a32 : 0x6f6a5e)
-                : h >= 4 ? 0x6f6a5e
-                : h >= 3 ? 0x7a5230 : 0x8a7a55;
-    box(x, h/2, z, w, h, d, color, h < 2 ? {kind:'wood'} : undefined);
+    const color = h >= 6 ? (w >= 8 && d >= 8 ? 0xffffff : 0xd8c8b0)
+                : h >= 4 ? 0xcbb894
+                : h >= 3 ? 0xffffff : 0x8a7a55;
+    const tex = h >= 6 ? (w >= 8 && d >= 8 ? 'books' : 'woodpanel')
+              : h >= 3 ? 'books' : null;
+    box(x, h/2, z, w, h, d, color,
+        h < 2 ? {kind:'wood'} : (tex ? {tex} : undefined));
   }
   flushBatch();
   colliders = prevColliders;

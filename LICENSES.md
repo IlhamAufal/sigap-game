@@ -131,3 +131,10 @@ Tiga menara arena utama (tengah plaza, NE, SW) dan geometri senjata
 di tangan bot per nama senjata adalah aset prosedural orisinal buatan
 sendiri (tekstur fasad canvas, kotak gabungan), tanpa aset pihak
 ketiga dan tanpa unduhan tambahan.
+
+## Dinding/bangunan prosedural (18 Des 2026)
+Fasad gudang/depo (panel beton, shutter, trim), bata gang bergrafiti
+SIGAP, beton perimeter/pilar + pagar visual, pos jaga sudut, rak buku
++ panel kayu Perpustakaan Tua, batu Lembah Fosil, dan atap adalah
+tekstur canvas orisinal buatan sendiri di index.html, tanpa aset pihak
+ketiga dan tanpa unduhan tambahan.
