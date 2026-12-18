@@ -633,6 +633,7 @@ sun.shadow.normalBias = 0.35;
 sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun);
 scene.add(sun.target);
+var mapAtmosphereReady = false;
 function applyGraphicsQuality(){
   const high = isHighGfx();
   // Pixel ratio: Low cap lama, High lebih tajam (biaya GPU naik kuadrat).
@@ -663,6 +664,8 @@ function applyGraphicsQuality(){
   renderer.toneMappingExposure = high ? 1.12 : 1;
   document.querySelectorAll('.gfx-choice').forEach(btn=>
     btn.classList.toggle('selected', btn.dataset.gfx === graphicsQuality));
+  if (mapAtmosphereReady)
+    applyMapAtmosphere();
 }
 applyGraphicsQuality();
 // Tandai mesh yang ikut bayangan High. Di Low flag ini tidak berpengaruh
@@ -2148,6 +2151,697 @@ plantTrees(mainMapGroup, colliders, [
 ]);
 
 
+
+// ---------- Prop prosedural map (Perpustakaan Tua + Lembah Fosil) ----------
+// Pemerataan kualitas map 18 Des 2026: prop orisinal canvas/geometri,
+// nol unduhan, digabung per material (merged) agar draw call tetap
+// sedikit di Low dan High. Detail ekstra (lampu titik, debu, rumput)
+// hanya High. Collider baru yang disengaja HANYA: meja baca cover
+// rendah + slab balkon di atas kepala (Perpustakaan), kaki gerbang
+// rusuk fosil (Lembah). Sisanya visual di tepi/atas jalur. Map ini
+// offline saja, jadi server-colliders.json (arena MP) tidak berubah.
+function applyMapAtmosphere(){
+  if (!mapAtmosphereReady) return;
+  const high = isHighGfx();
+  if (activeMapId === 'bomb'){
+    // Indoor hangat: langit tidak terlihat, fog cokelat lembut,
+    // matahari redup seperti cahaya jendela tinggi.
+    scene.background.setHex(0x2e2418);
+    scene.fog.color.setHex(0x3a2d1e);
+    scene.fog.near = 34; scene.fog.far = 118;
+    hemi.intensity = high ? 1.28 : 1.35;
+    hemi.color.setHex(0xffe3b8); hemi.groundColor.setHex(0x4a3826);
+    sun.intensity = high ? 1.25 : 1.1;
+    sun.color.setHex(0xffd9a0);
+    sun.position.set(38, 42, -12);
+    renderer.toneMappingExposure = high ? 1.24 : 1.05;
+  } else if (activeMapId === 'ally'){
+    // Lembah sore: langit jingga, matahari rendah dari barat.
+    scene.background.setHex(high ? 0xf0bd8a : 0xf2c99b);
+    scene.fog.color.setHex(0xeebd93);
+    scene.fog.near = high ? 46 : 58; scene.fog.far = 150;
+    hemi.intensity = high ? 0.85 : 1.0;
+    hemi.color.setHex(0xffe8c8); hemi.groundColor.setHex(0x6b5636);
+    sun.intensity = high ? 1.85 : 1.55;
+    sun.color.setHex(0xffbe78);
+    sun.position.set(-42, 30, -18);
+    renderer.toneMappingExposure = high ? 1.1 : 1;
+  } else {
+    scene.background.setHex(high ? 0xa9cfe6 : 0xbfd9e8);
+    scene.fog.color.setHex(high ? 0xa9cfe6 : 0xbfd9e8);
+    scene.fog.near = high ? 52 : 68;
+    scene.fog.far = high ? 148 : 152;
+    hemi.intensity = high ? 0.92 : 1.05;
+    hemi.color.setHex(high ? 0xeaf4ff : 0xffffff);
+    hemi.groundColor.setHex(high ? 0x4d5f3d : 0x5a6b4a);
+    sun.intensity = high ? 1.95 : 1.6;
+    sun.color.setHex(high ? 0xffe9c4 : 0xfff2d8);
+    sun.position.set(30, 45, 18);
+    renderer.toneMappingExposure = high ? 1.12 : 1;
+  }
+}
+const propMats = new Map();
+function propMat(color, opts = {}){
+  const key = [color, opts.map ? opts.map.uuid : '', opts.basic?1:0,
+    opts.emissive||0, opts.opacity??1, opts.side||0, opts.flat?1:0].join(':');
+  let m = propMats.get(key);
+  if (!m){
+    const params = {color};
+    if (opts.map) params.map = opts.map;
+    if (opts.opacity !== undefined && opts.opacity < 1){
+      params.transparent = true; params.opacity = opts.opacity;
+      if (opts.depthWrite === false) params.depthWrite = false;
+    }
+    if (opts.side) params.side = opts.side;
+    if (opts.basic) m = new THREE.MeshBasicMaterial(params);
+    else {
+      if (opts.emissive) params.emissive = opts.emissive;
+      if (opts.flat) params.flatShading = true;
+      m = new THREE.MeshLambertMaterial(params);
+    }
+    m.userData.noShadow = !!opts.noShadow;
+    propMats.set(key, m);
+  }
+  return m;
+}
+let propBatch = null;
+function beginProps(){ propBatch = new Map(); }
+function pGeo(mat, geo, x, y, z, o = {}){
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  if (o.uv && g.attributes.uv){
+    const u = g.attributes.uv;
+    for (let i=0;i<u.count;i++){ u.setX(i, u.getX(i)*o.uv[0]); u.setY(i, u.getY(i)*o.uv[1]); }
+  }
+  const m4 = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(o.rx||0, o.ry||0, o.rz||0)),
+    new THREE.Vector3(o.sx??1, o.sy??1, o.sz??1));
+  g.applyMatrix4(m4);
+  let parts = propBatch.get(mat);
+  if (!parts){ parts = []; propBatch.set(mat, parts); }
+  parts.push(g);
+}
+function pBox(mat, w, h, d, x, y, z, o){ pGeo(mat, new THREE.BoxGeometry(w,h,d), x,y,z,o); }
+function pCyl(mat, r1, r2, h, x, y, z, o = {}){
+  pGeo(mat, new THREE.CylinderGeometry(r1, r2, h, o.seg || (isHighGfx()?10:7)), x,y,z,o);
+}
+function pSph(mat, r, x, y, z, o = {}){
+  pGeo(mat, new THREE.SphereGeometry(r, o.seg || (isHighGfx()?14:9),
+    o.seg2 || (isHighGfx()?10:7)), x,y,z,o);
+}
+function pCone(mat, r, h, x, y, z, o = {}){
+  pGeo(mat, new THREE.ConeGeometry(r, h, o.seg || (isHighGfx()?10:7)), x,y,z,o);
+}
+function pPlane(mat, w, h, x, y, z, o){
+  pGeo(mat, new THREE.PlaneGeometry(w,h), x,y,z,o);
+}
+function flushProps(parent){
+  if (!propBatch) return;
+  for (const [mat, parts] of propBatch){
+    let total = 0;
+    for (const g of parts) total += g.attributes.position.count;
+    const pos = new Float32Array(total*3), nor = new Float32Array(total*3),
+          uv = new Float32Array(total*2);
+    let off = 0;
+    for (const g of parts){
+      pos.set(g.attributes.position.array, off*3);
+      nor.set(g.attributes.normal.array, off*3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, off*2);
+      off += g.attributes.position.count;
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor,3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv,2));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat);
+    if (!mat.userData.noShadow) markShadow(mesh);
+    else { mesh.castShadow = false; mesh.receiveShadow = true; }
+    mesh.matrixAutoUpdate = false; mesh.updateMatrix();
+    parent.add(mesh);
+  }
+  propBatch = null;
+}
+function boardTexture(lines, bg, fg, accent){
+  return crateCanvasTexture((cx,S)=>{
+    cx.fillStyle = bg; cx.fillRect(0,0,S,S);
+    cx.strokeStyle = accent; cx.lineWidth = 18; cx.strokeRect(24,24,S-48,S-48);
+    cx.strokeStyle = 'rgba(255,255,255,0.25)'; cx.lineWidth = 4;
+    cx.strokeRect(52,52,S-104,S-104);
+    cx.fillStyle = fg; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    const n = lines.length;
+    lines.forEach((line, i)=>{
+      const big = i === 0;
+      cx.font = `900 ${big ? S*0.21 : S*0.105}px system-ui, sans-serif`;
+      cx.fillText(line, S/2, S*(n===1 ? 0.52 : 0.34 + i*0.30));
+    });
+    cx.fillStyle = accent; cx.fillRect(S*0.2, S*0.86, S*0.6, 10);
+  }, 512);
+}
+const ceilingTex = crateCanvasTexture((cx,S)=>{
+  const rnd = crateRng(1357246);
+  cx.fillStyle = '#5d4630'; cx.fillRect(0,0,S,S);
+  const n = 2, t = S/n;
+  for (let i=0;i<n;i++) for (let j=0;j<n;j++){
+    const x=i*t, y=j*t;
+    cx.fillStyle = '#6e543a'; cx.fillRect(x+14,y+14,t-28,t-28);
+    cx.fillStyle = '#4c3826'; cx.fillRect(x+38,y+38,t-76,t-76);
+    cx.strokeStyle = 'rgba(216,178,110,0.85)'; cx.lineWidth = 7;
+    cx.strokeRect(x+30,y+30,t-60,t-60);
+    cx.strokeStyle = 'rgba(40,28,16,0.9)'; cx.lineWidth = 10;
+    cx.strokeRect(x+6,y+6,t-12,t-12);
+    cx.beginPath(); cx.arc(x+t/2,y+t/2,t*0.13,0,Math.PI*2);
+    cx.strokeStyle = 'rgba(216,178,110,0.55)'; cx.lineWidth = 6; cx.stroke();
+  }
+  for (let i=0;i<700;i++){
+    cx.fillStyle = rnd()<0.5 ? 'rgba(30,20,10,0.16)' : 'rgba(255,226,170,0.10)';
+    cx.fillRect(rnd()*S, rnd()*S, 3+rnd()*8, 2+rnd()*5);
+  }
+}, isHighGfx() ? 512 : 256);
+ceilingTex.repeat.set(7,7);
+const windowTex = crateCanvasTexture((cx,S)=>{
+  const g = cx.createLinearGradient(0,0,0,S);
+  g.addColorStop(0,'#fff3cf'); g.addColorStop(0.55,'#ffd98f'); g.addColorStop(1,'#e8a75c');
+  cx.fillStyle = '#3d2c1c'; cx.fillRect(0,0,S,S);
+  cx.beginPath();
+  cx.moveTo(S*0.14,S*0.96); cx.lineTo(S*0.14,S*0.34);
+  cx.arc(S/2,S*0.34,S*0.36,Math.PI,0);
+  cx.lineTo(S*0.86,S*0.96); cx.closePath();
+  cx.fillStyle = g; cx.fill();
+  cx.save(); cx.clip();
+  const rnd = crateRng(24680);
+  for (let i=0;i<26;i++){ // siluet rak jauh di balik kaca
+    cx.fillStyle = `rgba(90,58,30,${0.10+rnd()*0.16})`;
+    cx.fillRect(rnd()*S, S*0.45+rnd()*S*0.5, 18+rnd()*46, S*0.5);
+  }
+  cx.restore();
+  cx.strokeStyle = '#2e2114'; cx.lineWidth = 13;
+  cx.beginPath(); cx.moveTo(S/2,S*0.03); cx.lineTo(S/2,S*0.96); cx.stroke();
+  for (const fy of [0.34,0.56,0.78]){
+    cx.beginPath(); cx.moveTo(S*0.14,S*fy); cx.lineTo(S*0.86,S*fy); cx.stroke();
+  }
+  cx.strokeStyle = 'rgba(216,178,110,0.9)'; cx.lineWidth = 8;
+  cx.beginPath();
+  cx.moveTo(S*0.14,S*0.96); cx.lineTo(S*0.14,S*0.34);
+  cx.arc(S/2,S*0.34,S*0.36,Math.PI,0);
+  cx.lineTo(S*0.86,S*0.96); cx.stroke();
+}, isHighGfx() ? 512 : 256);
+const globeTex = crateCanvasTexture((cx,S)=>{
+  const rnd = crateRng(1122334);
+  cx.fillStyle = '#2e5a6b'; cx.fillRect(0,0,S,S);
+  const lands = ['#c8a86a','#a8894e','#7d8a4a','#b89a5e'];
+  for (let c=0;c<9;c++){
+    const x = rnd()*S, y = S*0.16+rnd()*S*0.68;
+    cx.fillStyle = lands[c%lands.length];
+    for (let b=0;b<16;b++){
+      cx.beginPath();
+      cx.ellipse(x+(rnd()-0.5)*S*0.2, y+(rnd()-0.5)*S*0.16,
+        12+rnd()*44, 9+rnd()*30, rnd()*3, 0, Math.PI*2);
+      cx.fill();
+    }
+  }
+  cx.strokeStyle = 'rgba(240,230,200,0.4)'; cx.lineWidth = 2;
+  for (let i=1;i<6;i++){
+    cx.beginPath(); cx.moveTo(0,S*i/6); cx.lineTo(S,S*i/6); cx.stroke();
+    cx.beginPath(); cx.moveTo(S*i/6,0); cx.lineTo(S*i/6,S); cx.stroke();
+  }
+}, 512);
+const clockTex = crateCanvasTexture((cx,S)=>{
+  cx.fillStyle = '#33261a'; cx.fillRect(0,0,S,S);
+  cx.beginPath(); cx.arc(S/2,S/2,S*0.44,0,Math.PI*2);
+  cx.fillStyle = '#efe3c2'; cx.fill();
+  cx.lineWidth = 16; cx.strokeStyle = '#8a6a34'; cx.stroke();
+  cx.fillStyle = '#33261a'; cx.textAlign='center'; cx.textBaseline='middle';
+  cx.font = `900 ${S*0.11}px Georgia, serif`;
+  const roman = ['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI'];
+  roman.forEach((r,i)=>{
+    const a = i/12*Math.PI*2 - Math.PI/2;
+    cx.fillText(r, S/2+Math.cos(a)*S*0.34, S/2+Math.sin(a)*S*0.34);
+  });
+  cx.strokeStyle = '#241a10'; cx.lineCap='round';
+  cx.lineWidth = 17; cx.beginPath(); cx.moveTo(S/2,S/2);
+  cx.lineTo(S/2+S*0.17,S/2-S*0.13); cx.stroke();
+  cx.lineWidth = 11; cx.beginPath(); cx.moveTo(S/2,S/2);
+  cx.lineTo(S/2-S*0.05,S/2-S*0.30); cx.stroke();
+  cx.beginPath(); cx.arc(S/2,S/2,15,0,Math.PI*2);
+  cx.fillStyle = '#8a6a34'; cx.fill();
+}, 512);
+const strataTex = crateCanvasTexture((cx,S)=>{
+  const rnd = crateRng(998877);
+  const bands = ['#a8895e','#8a6f4c','#c0a878','#96795a','#b39468','#7d6444','#cbb287'];
+  let y = 0;
+  while (y < S){
+    const h = S*(0.07+rnd()*0.13);
+    cx.fillStyle = bands[Math.floor(rnd()*bands.length)];
+    cx.fillRect(0,y,S,h+2);
+    cx.fillStyle = 'rgba(60,44,28,0.55)'; cx.fillRect(0,y+h-4,S,4);
+    cx.fillStyle = 'rgba(255,240,210,0.20)'; cx.fillRect(0,y,S,3);
+    y += h;
+  }
+  for (let i=0;i<2600;i++){
+    cx.fillStyle = rnd()<0.5 ? 'rgba(70,52,34,0.20)' : 'rgba(255,244,214,0.16)';
+    cx.fillRect(rnd()*S, rnd()*S, 2+rnd()*7, 2+rnd()*4);
+  }
+  cx.strokeStyle = 'rgba(58,42,26,0.5)'; cx.lineCap='round';
+  for (let i=0;i<12;i++){
+    let x=rnd()*S, yy=rnd()*S; cx.lineWidth=1.5+rnd()*2;
+    cx.beginPath(); cx.moveTo(x,yy);
+    for (let k=0;k<6;k++){ x+=(rnd()-0.5)*36; yy+=rnd()*44; cx.lineTo(x,yy); }
+    cx.stroke();
+  }
+}, isHighGfx() ? 512 : 256);
+const tentTex = crateCanvasTexture((cx,S)=>{
+  cx.fillStyle = '#b8a888'; cx.fillRect(0,0,S,S);
+  for (let i=0;i<8;i++){
+    cx.fillStyle = i%2 ? 'rgba(120,104,72,0.35)' : 'rgba(255,250,230,0.18)';
+    cx.fillRect(i*S/8,0,S/8,S);
+  }
+  const rnd = crateRng(555444);
+  for (let i=0;i<900;i++){
+    cx.fillStyle = rnd()<0.5 ? 'rgba(90,76,50,0.14)' : 'rgba(255,252,240,0.12)';
+    cx.fillRect(rnd()*S,rnd()*S,3+rnd()*7,2+rnd()*4);
+  }
+  cx.fillStyle = 'rgba(46,66,40,0.9)';
+  cx.font = `900 ${S*0.13}px system-ui, sans-serif`; cx.textAlign='center';
+  cx.fillText('SIGAP', S/2, S*0.42);
+  cx.font = `800 ${S*0.085}px system-ui, sans-serif`;
+  cx.fillText('EKSPEDISI FOSIL', S/2, S*0.56);
+}, 512);
+
+// ---------- Perpustakaan Tua: prop + plafon + balkon ----------
+function decorateLibrary(){
+  const high = isHighGfx();
+  const woodDark = propMat(0x4c3826), woodMid = propMat(0x6e4f2c),
+        woodTop = propMat(0xffffff, {map:woodTex}),
+        brass = propMat(0xc8a03c), iron = propMat(0x33302c),
+        glowWarm = propMat(0xffd98f, {basic:true, noShadow:true}),
+        shadeGreen = propMat(0x2e5a44, {emissive:0x1d4a34}),
+        paper = propMat(0xf2e8d0), books = propMat(0xffffff, {map:booksTex});
+  beginProps();
+  // Plafon berkotak + balok + jalur skylight di atas tiga jalur.
+  pPlane(propMat(0xffffff, {map:ceilingTex, noShadow:true}),
+    94, 94, 0, 7.3, 0, {rx:Math.PI/2});
+  for (let z=-41.25; z<=41.3; z+=11.5)
+    pBox(woodDark, 92, 0.55, 0.8, 0, 6.95, z);
+  for (const x of [-30,0,30]){
+    pBox(woodDark, 0.8, 0.55, 92, x, 6.95, 0);
+    pPlane(propMat(0xffe9bb, {basic:true, noShadow:true, opacity:0.62}),
+      3.1, 80, x, 7.24, 0, {rx:Math.PI/2});
+    for (let z=-36; z<=36; z+=9)
+      pBox(woodDark, 4.8, 0.1, 0.35, x, 7.2, z);
+  }
+  // Lampu gantung di atas tiap jalur.
+  for (const x of [-30,0,30]) for (const z of [-36,-18,0,18,36]){
+    pCyl(iron, 0.035, 0.035, 1.7, x, 6.4, z, {seg:6});
+    pCone(shadeGreen, 0.85, 0.6, x, 5.45, z, {seg:high?14:9});
+    pSph(glowWarm, 0.24, x, 5.22, z, {sy:0.82});
+    pCyl(brass, 0.09, 0.13, 0.22, x, 5.82, z, {seg:8});
+  }
+  // Balkon keliling di atas kepala (slab collider bottom 3,41:
+  // peluru tertahan, badan/nav di bawahnya tidak terhalang).
+  const balcony = (x,z,w,d)=>{
+    pBox(woodDark, w, 0.28, d, x, 3.55, z);
+    bombColliders.push({minX:x-w/2, maxX:x+w/2, minZ:z-d/2, maxZ:z+d/2,
+      top:3.69, bottom:3.41, color:0x4c3826, mm:false});
+  };
+  balcony(-43.4, 0, 3.4, 86); balcony(43.4, 0, 3.4, 86);
+  balcony(0, -43.4, 86, 3.4); balcony(0, 43.4, 86, 3.4);
+  for (const sx of [-1,1]){
+    pBox(books, 0.18, 0.95, 86, sx*41.75, 4.12, 0, {uv:[20,1]});      // fasad rak balkon
+    pBox(woodMid, 0.24, 0.14, 86, sx*41.75, 4.66, 0);    // rel atas
+    for (let z=-42; z<=42; z+=4.2)
+      pBox(woodDark, 0.16, 0.95, 0.16, sx*41.75, 4.12, z);
+    for (let z=-40; z<=40; z+=10)                          // konsol penyangga
+      pBox(woodDark, 2.6, 0.22, 0.3, sx*43.2, 3.22, z, {rz:sx*0.32});
+    // tangga visual ke balkon di sudut selatan (dekorasi dinding)
+    for (let i=0;i<9;i++)
+      pBox(woodMid, 2.3, 0.16, 1.15, sx*43.9, 0.35+i*0.37, 42.6-i*1.18);
+    pCyl(brass, 0.045, 0.045, 11.4, sx*42.85, 2.2, 37.9, {rx:1.26, seg:6});
+  }
+  for (const sz of [-1,1]){
+    pBox(books, 86, 0.95, 0.18, 0, 4.12, sz*41.75, {uv:[20,1]});
+    pBox(woodMid, 86, 0.14, 0.24, 0, 4.66, sz*41.75);
+    for (let x=-42; x<=42; x+=4.2)
+      pBox(woodDark, 0.16, 0.95, 0.16, x, 4.12, sz*41.75);
+  }
+  // Jendela tinggi bercahaya di empat dinding (di atas balkon).
+  const winMat = propMat(0xffffff, {map:windowTex, basic:true, noShadow:true});
+  for (let z=-36; z<=36; z+=12){
+    pPlane(winMat, 3.4, 2.9, -45.42, 5.55, z, {ry:Math.PI/2});
+    pPlane(winMat, 3.4, 2.9, 45.42, 5.55, z, {ry:-Math.PI/2});
+  }
+  for (let x=-36; x<=36; x+=12){
+    if (Math.abs(x) > 4){
+      pPlane(winMat, 3.4, 2.9, x, 5.55, -45.42, {});
+      pPlane(winMat, 3.4, 2.9, x, 5.55, 45.42, {ry:Math.PI});
+    }
+  }
+  // Jam dinding utara + selatan, globe di sudut barat daya.
+  const clockMat = propMat(0xffffff, {map:clockTex, noShadow:true});
+  pPlane(clockMat, 3.6, 3.6, 0, 5.2, -45.4, {});
+  pPlane(clockMat, 3.6, 3.6, 0, 5.2, 45.4, {ry:Math.PI});
+  pCyl(woodDark, 0.55, 0.75, 0.9, -24, 0.45, 36, {seg:10});
+  pCyl(brass, 0.07, 0.07, 0.7, -24, 1.2, 36, {seg:6});
+  pSph(propMat(0xffffff, {map:globeTex}), 0.95, -24, 2.15, 36, {rz:0.41});
+  pGeo(brass, new THREE.TorusGeometry(1.04, 0.045, 6, high?28:16),
+    -24, 2.15, 36, {rz:0.41});
+  // Meja baca cover rendah (collider baru disengaja, top 1,08).
+  const bookCols = [0x8a3b2e,0x2e5a6b,0xc8a03c,0x4a6b3a,0x6b3a5a,0xa85a2e];
+  const rnd = crateRng(777001);
+  const bookStack = (x,y,z,n)=>{
+    let yy = y;
+    for (let i=0;i<n;i++){
+      const h = 0.09+rnd()*0.07;
+      pBox(propMat(bookCols[Math.floor(rnd()*bookCols.length)]),
+        0.55+rnd()*0.25, h, 0.42+rnd()*0.18, x, yy+h/2, z,
+        {ry:(rnd()-0.5)*0.7});
+      yy += h;
+    }
+  };
+  const table = (x,z,alongZ)=>{
+    const w = alongZ ? 1.9 : 5.2, d = alongZ ? 5.2 : 1.9;
+    pBox(woodTop, w, 0.16, d, x, 1.0, z, {uv:[2,1]});
+    pBox(woodDark, w-0.3, 0.72, d-0.3, x, 0.56, z);
+    pBox(brass, w+0.06, 0.07, d+0.06, x, 0.9, z);
+    for (const sx of [-1,1]) for (const sz of [-1,1])
+      pBox(woodDark, 0.18, 0.95, 0.18,
+        x+sx*(w/2-0.28), 0.48, z+sz*(d/2-0.28));
+    bombColliders.push({minX:x-w/2, maxX:x+w/2, minZ:z-d/2, maxZ:z+d/2,
+      top:1.08, bottom:0, color:0x6e4f2c});
+    // kursi terselip + lampu baca hijau + tumpukan buku di atas meja
+    const n = alongZ ? 3 : 3;
+    for (let i=0;i<n;i++){
+      const t = -1.7 + i*1.7;
+      for (const s of [-1,1]){
+        const cxp = alongZ ? x+s*1.28 : x+t, czp = alongZ ? z+t : z+s*1.28;
+        pBox(woodMid, 0.62, 0.09, 0.58, cxp, 0.52, czp);
+        pBox(woodMid, alongZ?0.09:0.62, 0.75, alongZ?0.58:0.09,
+          alongZ ? cxp+s*0.3 : cxp, 0.92, alongZ ? czp : czp+s*0.3);
+        for (const lx of [-0.24,0.24]) for (const lz of [-0.22,0.22])
+          pBox(woodDark, 0.07, 0.52, 0.07, cxp+lx, 0.26, czp+lz);
+      }
+      const lx2 = alongZ ? x : x+t, lz2 = alongZ ? z+t : z;
+      pCyl(brass, 0.16, 0.2, 0.07, lx2, 1.12, lz2, {seg:8});
+      pCyl(brass, 0.035, 0.035, 0.42, lx2, 1.36, lz2, {seg:6});
+      pSph(shadeGreen, 0.3, lx2, 1.62, lz2, {sx:1.25, sy:0.62, sz:0.85});
+      pSph(glowWarm, 0.13, lx2, 1.52, lz2, {sy:0.7});
+    }
+    bookStack(alongZ?x-0.45:x-2.1, 1.08, alongZ?z-2.1:z-0.45, 4);
+    bookStack(alongZ?x+0.45:x+2.1, 1.08, alongZ?z+2.1:z+0.45, 3);
+    // buku terbuka
+    const ox = alongZ?x:x+0.9, oz = alongZ?z+0.9:z;
+    pBox(paper, 0.42, 0.035, 0.58, ox-0.2, 1.12, oz, {rz:0.14});
+    pBox(paper, 0.42, 0.035, 0.58, ox+0.2, 1.12, oz, {rz:-0.14});
+  };
+  table(-30, 24, false); table(30, 24, false);
+  table(-30, -38, false); table(30, -38, false);
+  table(-7.5, 18, true); table(7.5, -18, true);
+  // Tumpukan buku lantai di sudut rak + tangga rak bersandar.
+  for (const [x,z] of [[-22,29],[22,29],[-22,-29],[22,-29],[-41,20],[41,-20],[-41,-14],[41,14]])
+    bookStack(x, 0, z, 6+Math.floor(rnd()*4));
+  const ladder = (x,z,ry)=>{
+    const c = Math.cos(ry), s = Math.sin(ry);
+    for (const off of [-0.42,0.42])
+      pBox(woodMid, 0.09, 4.6, 0.09, x+c*off, 2.15, z-s*off,
+        {ry, rx:0.22});
+    for (let i=0;i<8;i++){
+      const y = 0.45+i*0.52, lean = (y-2.15)*Math.tan(0.22);
+      pCyl(woodDark, 0.04, 0.04, 0.84,
+        x+s*lean, y, z+c*lean, {rz:Math.PI/2, ry, seg:6});
+    }
+  };
+  ladder(-10.55, 16, Math.PI/2); ladder(10.55, -16, -Math.PI/2);
+  ladder(-19.45, -16, -Math.PI/2); ladder(19.45, 16, Math.PI/2);
+  // Papan site gantung + penunjuk jalur + banner tengah.
+  for (const [key, sx, col] of [['A',-30,'#ffd23f'],['B',30,'#ff7a59']]){
+    const sign = propMat(0xffffff, {noShadow:true,
+      map:boardTexture(['SITE '+key,'PASANG BOM DI SINI'],'#2c2114','#f5ead2',col)});
+    pPlane(sign, 6.4, 4.1, sx, 4.85, -29.5, {});
+    pPlane(sign, 6.4, 4.1, sx, 4.85, -29.62, {ry:Math.PI});
+    pBox(woodDark, 6.7, 0.22, 0.22, sx, 6.72, -29.56);
+    for (const off of [-2.6,2.6])
+      pCyl(iron, 0.03, 0.03, 0.5, sx+off, 6.85, -29.56, {seg:5});
+    const guide = propMat(0xffffff, {noShadow:true,
+      map:boardTexture([(key==='A'?'← A':'B →'),'JALUR SITE '+key],'#24301e','#eef2dc',col)});
+    pPlane(guide, 3.4, 2.35, sx, 3.35, 28.6, {});
+    pBox(woodDark, 3.6, 0.16, 0.16, sx, 4.32, 28.55);
+  }
+  const banner = propMat(0xffffff, {noShadow:true, side:THREE.DoubleSide,
+    map:boardTexture(['SIGAP','PERPUSTAKAAN TUA'],'#4a2c22','#f5ead2','#c8a03c')});
+  for (const z of [-12, 12]){
+    pPlane(banner, 5.6, 3.6, 0, 4.85, z, {});
+    pCyl(brass, 0.05, 0.05, 6.0, 0, 6.6, z, {rz:Math.PI/2, seg:6});
+  }
+  // Medali karpet tengah + lis emas di sudut blok rak.
+  pGeo(propMat(0xffffff, {map:siteCarpetTex, noShadow:true}),
+    new THREE.CircleGeometry(4.4, 28), 0, 0.07, 0, {rx:-Math.PI/2});
+  for (const [x,z] of [[-19,27],[-11,27],[11,27],[19,27],[-19,5],[-11,5],[11,5],[19,5],
+                       [-19,-7],[-11,-7],[11,-7],[19,-7],[-19,-25],[-11,-25],[11,-25],[19,-25]])
+    pBox(brass, 0.22, 6, 0.22, x, 3, z);
+  flushProps(bombMapGroup);
+  // Cahaya titik hangat (High lebih banyak; Low hemat).
+  const lampSpots = high
+    ? [[0,-18],[0,18],[-30,0],[30,0],[-30,-30],[30,-30]]
+    : [[0,-14],[0,14]];
+  for (const [x,z] of lampSpots){
+    const pl = new THREE.PointLight(0xffc98a, high?95:70, 38, 1.85);
+    pl.position.set(x, 5.0, z);
+    bombMapGroup.add(pl);
+  }
+  if (high){
+    // Debu melayang di berkas cahaya (statis, sangat murah).
+    const n = 420, arr = new Float32Array(n*3), r2 = crateRng(31415);
+    for (let i=0;i<n;i++){
+      arr[i*3] = (r2()-0.5)*86; arr[i*3+1] = 0.4+r2()*6.2;
+      arr[i*3+2] = (r2()-0.5)*86;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(arr,3));
+    const dust = new THREE.Points(g, new THREE.PointsMaterial({
+      color:0xffe6bb, size:0.055, transparent:true, opacity:0.55,
+      depthWrite:false}));
+    dust.matrixAutoUpdate = false;
+    bombMapGroup.add(dust);
+  }
+}
+
+// ---------- Lembah Fosil: fosil, gerbang rusuk, pos riset ----------
+function decorateValley(data){
+  const high = isHighGfx();
+  const bone = propMat(0xe6dcc2), boneOld = propMat(0xc9b995),
+        strata = propMat(0xffffff, {map:strataTex, flat:true}),
+        rockDark = propMat(0x8a7a5e, {flat:true}),
+        woodDark = propMat(0x4c3826), iron = propMat(0x33302c),
+        glowWarm = propMat(0xffd98f, {basic:true, noShadow:true}),
+        tent = propMat(0xffffff, {map:tentTex}),
+        egg = propMat(0xe8dcc0), twig = propMat(0x6b5136);
+  const rnd = crateRng(4242424);
+  beginProps();
+  // Tebing berlapis: ledge di atas dinding keliling + mesa jauh di
+  // luar arena agar horizon tidak datar (semua di atas/di luar jalur).
+  for (const sx of [-1,1]) for (let z=-40; z<=40; z+=10){
+    const h = 2.2+rnd()*2.6;
+    pBox(strata, 4.5+rnd()*2, h, 10.4, sx*(47.5+rnd()), 6+h/2-0.4, z+rnd()*2,
+      {ry:(rnd()-0.5)*0.08, uv:[3,1]});
+  }
+  for (const sz of [-1,1]) for (let x=-40; x<=40; x+=10){
+    const h = 2.2+rnd()*2.6;
+    pBox(strata, 10.4, h, 4.5+rnd()*2, x+rnd()*2, 6+h/2-0.4, sz*(47.5+rnd()),
+      {ry:(rnd()-0.5)*0.08, uv:[3,1]});
+  }
+  for (const [x,z,w,h] of [[-78,-52,42,17],[72,-64,52,21],[-66,58,48,15],
+                           [80,44,40,13],[0,-92,74,24],[-92,0,34,19],[94,-6,36,16]]){
+    pBox(strata, w, h, w*0.55, x, h/2-1, z, {ry:rnd()*0.7, uv:[5,2]});
+    pBox(rockDark, w*0.72, h*0.32, w*0.4, x, h+h*0.14-1, z, {ry:rnd()*0.7});
+  }
+  // Matahari sore + awan pipih (visual langit).
+  pGeo(propMat(0xffe3ae, {basic:true, noShadow:true}),
+    new THREE.CircleGeometry(7, 28), -96, 34, -58, {ry:Math.PI/3});
+  const cloudMat = propMat(0xfff4e0, {basic:true, noShadow:true, opacity:0.82});
+  for (const [x,y,z,s] of [[-52,30,-70,1],[28,34,-84,1.3],[64,28,30,0.9],
+                           [-70,32,44,1.1],[6,38,80,1.2]]){
+    for (let i=0;i<(high?5:3);i++)
+      pSph(cloudMat, 4.4*s, x+(i-2)*4.6*s, y+(rnd()-0.5)*1.6, z+(rnd()-0.5)*4,
+        {sx:1.5, sy:0.42, sz:0.9});
+  }
+  // Kerangka fosil raksasa melengkung di atas batu tengah (-5,8):
+  // tulang belakang, rusuk, tengkorak, ekor. Tanpa collider baru,
+  // batu lama di bawahnya tetap cover yang sama.
+  const spinePts = [];
+  for (let i=0;i<=10;i++){
+    const t = i/10, z = 16.5 - t*17, y = 3.1 + Math.sin(t*Math.PI)*2.5;
+    spinePts.push([-5, y, z]);
+    pSph(i%2?bone:boneOld, 0.52-Math.abs(t-0.45)*0.35, -5, y, z,
+      {sx:0.9, sy:0.95, sz:1.15});
+    if (i>0){
+      const [px,py,pz] = spinePts[i-1];
+      const len = Math.hypot(y-py, z-pz);
+      pCyl(boneOld, 0.3, 0.3, len, -5, (y+py)/2, (z+pz)/2,
+        {rx:Math.atan2(z-pz, y-py), seg:7});
+    }
+  }
+  for (let i=1;i<10;i++){
+    const [x,y,z] = spinePts[i];
+    const R = 1.5 + Math.sin(i/10*Math.PI)*1.7;
+    pGeo(i%2?bone:boneOld,
+      new THREE.TorusGeometry(R, 0.15, 6, high?20:12, Math.PI),
+      x, y-0.15, z, {rz:Math.PI, sy:1.12});
+  }
+  // tengkorak di ujung utara + rahang + gigi
+  pBox(bone, 1.5, 1.25, 2.7, -5, 3.5, -2.6, {rx:0.28});
+  pBox(boneOld, 1.05, 0.5, 2.5, -5, 2.62, -2.75, {rx:-0.18});
+  pCone(bone, 0.62, 1.7, -5, 3.35, -4.55, {rx:-Math.PI/2+0.25, seg:8});
+  for (const sx of [-1,1]){
+    pSph(propMat(0x3a3226), 0.3, -5+sx*0.62, 3.82, -3.25, {sx:0.55});
+    for (let i=0;i<5;i++)
+      pCone(bone, 0.09, 0.42, -5+sx*0.48, 2.78, -4.35+i*0.42, {rx:Math.PI, seg:5});
+    // kaki fosil menjejak di sisi batu
+    pCyl(boneOld, 0.24, 0.3, 3.1, -5+sx*2.5, 1.55, 5.5, {rz:sx*0.16, seg:7});
+    pCyl(bone, 0.18, 0.22, 2.5, -5+sx*2.9, 1.25, 11.5, {rz:sx*0.22, seg:7});
+    for (let tI=-1;tI<=1;tI++)
+      pCone(bone, 0.13, 0.75, -5+sx*2.75+tI*0.34, 0.16, 4.55,
+        {rx:-Math.PI/2, ry:tI*0.35, seg:5});
+  }
+  // Gerbang rusuk di jalur tengah (selatan + utara). Kaki gerbang
+  // collider kecil disengaja (0,9x0,9, top 2,2, mm:false); bukaan
+  // tengah 9,1 m tetap lega untuk manusia dan T-Rex.
+  const ribGate = (z, scale)=>{
+    for (let i=0;i<5;i++){
+      const R = (5.1 - Math.abs(i-2)*0.55) * scale;
+      pGeo(i%2?bone:boneOld,
+        new THREE.TorusGeometry(R, 0.19*scale, 6, high?24:14, Math.PI),
+        0, 0.1, z+(i-2)*1.35*scale, {sy:1.18});
+    }
+    pCyl(boneOld, 0.26*scale, 0.26*scale, 6.4*scale, 0, 6.05*scale, z,
+      {rx:Math.PI/2, seg:7});
+    for (const sx of [-1,1]){
+      pSph(boneOld, 0.62*scale, sx*5.0*scale, 0.35, z, {sy:0.72});
+      allyColliders.push({minX:sx*5.0*scale-0.45, maxX:sx*5.0*scale+0.45,
+        minZ:z-0.45, maxZ:z+0.45, top:2.2, bottom:0,
+        color:0xc9b995, mm:false});
+    }
+  };
+  ribGate(24, 1); ribGate(-18, 1.08);
+  // Sarang telur di kantong samping.
+  const nest = (x,z)=>{
+    pGeo(twig, new THREE.TorusGeometry(1.55, 0.34, 6, high?20:12),
+      x, 0.22, z, {rx:Math.PI/2, sy:1, sz:0.55});
+    for (let i=0;i<(high?14:8);i++){
+      const a = rnd()*Math.PI*2;
+      pCyl(twig, 0.045, 0.045, 1.5+rnd(),
+        x+Math.cos(a)*1.45, 0.3+rnd()*0.25, z+Math.sin(a)*1.45,
+        {rz:Math.PI/2, ry:a+(rnd()-0.5), seg:5});
+    }
+    for (let i=0;i<5;i++){
+      const a = i/5*Math.PI*2;
+      pSph(egg, 0.42, x+Math.cos(a)*0.62, 0.42, z+Math.sin(a)*0.62,
+        {sy:1.28, rz:(rnd()-0.5)*0.5});
+    }
+    pSph(egg, 0.46, x, 0.55, z, {sy:1.3});
+  };
+  nest(-34, 28); nest(34, 28); nest(-29, -36); nest(29, -36);
+  // Semak kering + rumput liar (hindari jalur tengah |x|<7 dan spawn).
+  const dryCols = [0xa8894e, 0x8a7a44, 0xbf9f5e, 0x7d6e3e];
+  const tufts = high ? 120 : 64;
+  let placed = 0, guard = 0;
+  while (placed < tufts && guard++ < tufts*30){
+    const x = (rnd()-0.5)*86, z = (rnd()-0.5)*86;
+    if (Math.abs(x) < 7.5 || (Math.abs(x) < 11 && z > 34)) continue;
+    const blades = high ? 4 : 3;
+    for (let b=0;b<blades;b++)
+      pCone(propMat(dryCols[Math.floor(rnd()*dryCols.length)]),
+        0.09, 0.75+rnd()*0.75, x+(rnd()-0.5)*0.5, 0.42, z+(rnd()-0.5)*0.5,
+        {rx:(rnd()-0.5)*0.75, rz:(rnd()-0.5)*0.75, seg:5});
+    if (rnd() < 0.3)
+      pSph(propMat(0x8a7a4a, {flat:true}), 0.5+rnd()*0.4, x, 0.42, z,
+        {sx:1.25, sy:0.72, sz:1.1});
+    placed++;
+  }
+  // Tulang berserak + jejak kaki raksasa di jalur tanah.
+  for (const [x,z,ry] of [[-20,20,0.7],[21,4,2.1],[-23,-12,1.4],[19,-26,0.3],[-9,33,2.8],[12,27,1.1]]){
+    pCyl(bone, 0.14, 0.14, 2.3, x, 0.22, z, {rz:Math.PI/2, ry, seg:7});
+    pSph(bone, 0.3, x+Math.cos(ry)*1.15, 0.26, z-Math.sin(ry)*1.15, {});
+    pSph(bone, 0.3, x-Math.cos(ry)*1.15, 0.26, z+Math.sin(ry)*1.15, {});
+  }
+  const printMat = propMat(0x6e5a3e, {noShadow:true, opacity:0.5});
+  for (let i=0;i<12;i++){
+    const z = 34 - i*5.6, x = (i%2 ? 1.7 : -1.7);
+    pGeo(printMat, new THREE.CircleGeometry(0.85, 12), x, 0.065, z,
+      {rx:-Math.PI/2, sx:0.82, sy:1.35});
+    for (let tI=-1;tI<=1;tI++)
+      pGeo(printMat, new THREE.CircleGeometry(0.3, 8),
+        x+tI*0.55, 0.066, z-1.25, {rx:-Math.PI/2, sy:1.5});
+  }
+  // Lampu pos penelitian di sisi jalur.
+  for (const [x,z] of [[-7.2,34],[7.2,12],[-7.2,-12],[7.2,-34]]){
+    pCyl(iron, 0.09, 0.12, 4.4, x, 2.2, z, {seg:7});
+    pBox(iron, 1.5, 0.12, 0.12, x+(x<0?0.65:-0.65), 4.42, z);
+    pCone(propMat(0x2e5a44), 0.5, 0.42, x+(x<0?1.3:-1.3), 4.3, z, {seg:9});
+    pSph(glowWarm, 0.2, x+(x<0?1.3:-1.3), 4.08, z, {sy:0.8});
+    pBox(propMat(0xc8a03c), 0.7, 0.9, 0.24, x, 1.5, z+(z>0?-0.2:0.2));
+  }
+  // Papan penunjuk di spawn manusia.
+  const valleySign = propMat(0xffffff, {noShadow:true,
+    map:boardTexture(['FOSIL','LEMBAH FOSIL · IKUTI JALUR'],'#3d2f1e','#f5ead2','#c8a03c')});
+  pPlane(valleySign, 4.6, 3.0, 8.6, 2.6, 36.5, {ry:0.5});
+  pCyl(woodDark, 0.09, 0.11, 2.6, 7.2, 1.3, 37.4, {seg:6});
+  pCyl(woodDark, 0.09, 0.11, 2.6, 10.0, 1.3, 35.6, {seg:6});
+  // Pos riset di titik kabur: tenda, peti ekspedisi, barel, antena,
+  // panel surya, papan EXIT. Semua di sisi zona, bukan di tengahnya.
+  const tentAt = (x,z,ry)=>{
+    const c = Math.cos(ry), s = Math.sin(ry);
+    const local = (lx,ly,lz)=>[x+lx*c+lz*s, ly, z-lx*s+lz*c];
+    for (const side of [-1,1]){
+      const [px,py,pz] = local(side*1.35, 1.45, 0);
+      pBox(tent, 3.3, 0.12, 4.6, px, py, pz, {ry, rz:side*0.72, uv:[1,2]});
+    }
+    const [bx,by,bz] = local(0, 1.25, -2.28);
+    pBox(tent, 3.7, 2.5, 0.12, bx, by, bz, {ry});
+    const [dx,dy,dz] = local(0, 1.05, 2.3);
+    pPlane(propMat(0x241c12, {noShadow:true}), 1.7, 2.1, dx, dy, dz, {ry});
+    const [fx,fy,fz] = local(0, 3.35, 0);
+    pCyl(iron, 0.04, 0.04, 1.5, fx, fy, fz, {seg:5});
+    pPlane(propMat(0xbcf96b, {basic:true, noShadow:true, side:THREE.DoubleSide}),
+      1.15, 0.62, fx+0.58*c, fy+0.42, fz-0.58*s, {ry});
+  };
+  tentAt(-10.5, -38.5, 0.35); tentAt(10.5, -38.5, -0.35);
+  for (const [x,z] of [[-7.6,-34.6],[7.6,-34.6],[-13.5,-35.5],[13.5,-35.5]]){
+    pCyl(propMat(0x5d6b45), 0.52, 0.52, 1.25, x, 0.63, z, {seg:high?12:8});
+    pCyl(propMat(0x424e34), 0.54, 0.54, 0.12, x, 1.28, z, {seg:high?12:8});
+  }
+  // antena + piringan + panel surya
+  pCyl(iron, 0.07, 0.1, 6.4, -15.5, 3.2, -40, {seg:6});
+  pGeo(propMat(0xd8dcc8), new THREE.SphereGeometry(1.15, high?16:10, 8, 0, Math.PI*2, 0, 0.85),
+    -15.5, 5.6, -40, {rx:2.25, ry:0.6});
+  pSph(propMat(0xff5040, {basic:true, noShadow:true}), 0.14, -15.5, 6.55, -40, {});
+  pBox(propMat(0x24384e, {emissive:0x0e2238}), 3.4, 0.1, 2.2, 15.5, 1.5, -40,
+    {rx:-0.5, ry:-0.4});
+  pCyl(iron, 0.08, 0.08, 1.4, 15.5, 0.7, -40, {seg:6});
+  const exitSign = propMat(0xffffff, {noShadow:true,
+    map:boardTexture(['EXIT','POS RISET 07 · TITIK KABUR'],'#24301e','#eef2dc','#bcf96b')});
+  pPlane(exitSign, 7.2, 4.2, 0, 7.4, -31.2, {});
+  pBox(woodDark, 7.5, 0.24, 0.24, 0, 9.22, -31.25);
+  for (const off of [-3,3])
+    pCyl(iron, 0.05, 0.05, 4.4, off, 7.0, -31.25, {seg:5});
+  flushProps(allyMapGroup);
+  // Peti ekspedisi bertekstur di sisi zona kabur (visual, menempel
+  // dinding exit; mapParent sedang allyMapGroup saat build).
+  beginBatch();
+  addCrateVisual(-6.2, 0.8, -33.2, 2.6, 1.6, 2.6, 'olive');
+  addCrateVisual(6.2, 0.8, -33.2, 2.6, 1.6, 2.6, 'wood');
+  addCrateVisual(-6.2, 2.15, -33.2, 1.7, 1.1, 1.7, 'wood');
+  flushBatch();
+  // Lampu titik pos riset + jalur (High saja agar Low tetap ringan).
+  if (high) for (const [x,z] of [[0,-36],[-6,12],[6,-12]]){
+    const pl = new THREE.PointLight(0xffc98a, 42, 30, 1.9);
+    pl.position.set(x, 4.2, z);
+    allyMapGroup.add(pl);
+  }
+}
+
+
 // ---------- Map Ally Mission: Lembah Fosil ----------
 // Dimuat dari assets/map_ally_mission.json. Box memakai sistem box()
 // yang sama, jadi collider, LOS, minimap, dan pathfinding ikut map ini.
@@ -2208,6 +2902,7 @@ function buildAllyMap(data){
     [-42,38],[42,38],[-42,10],[42,26],[-42,-24],[42,-24],
     [-30,-38],[30,-38],[-8,24],[9,-22],
   ]);
+  decorateValley(data);
   colliders = prevColliders;
   mapParent = prevParent;
   allyMapData = data;
@@ -2228,6 +2923,7 @@ function setActiveMap(id){
   if (typeof bombMesh !== 'undefined' && !useBomb) bombMesh.visible = false;
   colliderGrid = null;       // broadphase dibangun ulang untuk map aktif
   navBlocked = null;         // grid A* dibangun ulang untuk map aktif
+  applyMapAtmosphere();
   layoutEscapeGate();
 }
 function applyMapForMode(){
@@ -2288,6 +2984,7 @@ const bombMesh = new THREE.Group();
         h < 2 ? {kind:'wood'} : (tex ? {tex} : undefined));
   }
   flushBatch();
+  decorateLibrary();
   colliders = prevColliders;
   mapParent = prevParent;
   // Penanda site: ring + huruf melayang, terlihat dari jauh.
@@ -2329,6 +3026,7 @@ const bombMesh = new THREE.Group();
   bombMesh.visible = false;
   scene.add(bombMesh);
 }
+mapAtmosphereReady = true;
 const allyMapPromise = fetch('assets/map_ally_mission.json')
   .then(r => { if (!r.ok) throw new Error('map ' + r.status); return r.json(); })
   .then(data => {
