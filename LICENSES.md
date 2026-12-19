@@ -138,3 +138,22 @@ SIGAP, beton perimeter/pilar + pagar visual, pos jaga sudut, rak buku
 + panel kayu Perpustakaan Tua, batu Lembah Fosil, dan atap adalah
 tekstur canvas orisinal buatan sendiri di index.html, tanpa aset pihak
 ketiga dan tanpa unduhan tambahan.
+
+## Model raptor Ally Mission grafik HIGH (kiriman user, 19 Des 2026)
+
+- Karya: Raptor.FBX (FBX 7300) + Raptor_DF_0_q0l7.tga (tekstur
+  2048x2048) + Raptor_OBJ.rar, diunggah user 19 Des 2026.
+- Sumber/lisensi: belum disebut user — dicatat apa adanya, jangan
+  dianggap bebas lisensi. Perlu dikonfirmasi user. Path internal FBX
+  menyebut folder penjualan model low-poly, jadi perlakukan sebagai
+  aset berlisensi yang file produknya tidak boleh didistribusikan.
+- Pemasangan 19 Des 2026: FBX dikonversi offline, mesh statis tanpa
+  skin/tulang/animasi bawaan disederhanakan 31.982 -> 14.240
+  segitiga, tekstur diperkecil 2048 -> JPEG 1024, skala dinormalisasi
+  menyamai raptor lama, lalu dikemas format proprietary SIGAPPAK1
+  (gzip + keystream XOR) di assets/high/dino_raptor.pak (391.140
+  byte); hanya runtime game yang men-decode. File mentah FBX/TGA/RAR
+  tidak masuk repo publik dan tidak di-deploy polos. Grafik Low tetap
+  raptor GLB lama; gagal muat paket High fallback ke model lama.
+  Gerak jalan/lari/lompat/cakar/gigit dipetakan whole-body prosedural
+  karena model tidak punya tulang/node kaki/kepala terpisah.

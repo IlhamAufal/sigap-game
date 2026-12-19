@@ -25,29 +25,9 @@
   "sha256": "65aa69206b153adaecd6bd6549fda6cc8e58f9cf9056d05d0b6ec0ce202be1b9"
  },
  {
-  "path": "assets/icon-192.png",
-  "bytes": 1761,
-  "sha256": "20eff0bf418b3f41494213fee212e985650a12cbde3bbb900bf633ec370b9f35"
- },
- {
-  "path": "assets/icon-512.png",
-  "bytes": 4852,
-  "sha256": "8498371a7379ea82a06dbae58d20581d60a5754ef258a2a34237349e1a4b126e"
- },
- {
-  "path": "assets/map_ally_mission.json",
-  "bytes": 3549,
-  "sha256": "b0b62355fb7e4c1a3d14768c8a2d599c28c62e07ab97fdaf60943cd9fd32c614"
- },
- {
-  "path": "assets/prajurit_pria_merah.glb",
-  "bytes": 225096,
-  "sha256": "202f19f5f861cff68faa92adb0fbeff2f9b99fc1554d97b4d62a182a662f91e5"
- },
- {
-  "path": "assets/prajurit_wanita_biru.glb",
-  "bytes": 233716,
-  "sha256": "0b0928ef18a462b86c2c05e3e7badc6e0ff47c80395953dd138cb7191be25a6f"
+  "path": "assets/high/dino_raptor.pak",
+  "bytes": 391140,
+  "sha256": "09c364caae4e04debac6b40028e5c1325ffad323dc74903adce5d844d96adcc3"
  },
  {
   "path": "assets/high/dino_trex.pak",
@@ -103,6 +83,31 @@
   "path": "assets/high/senjata_mp7.glb",
   "bytes": 62356,
   "sha256": "ea0656b4e05393855435d6bfcc8e0eb9dcd306459a5b430d679657af184dd4b0"
+ },
+ {
+  "path": "assets/icon-192.png",
+  "bytes": 1761,
+  "sha256": "20eff0bf418b3f41494213fee212e985650a12cbde3bbb900bf633ec370b9f35"
+ },
+ {
+  "path": "assets/icon-512.png",
+  "bytes": 4852,
+  "sha256": "8498371a7379ea82a06dbae58d20581d60a5754ef258a2a34237349e1a4b126e"
+ },
+ {
+  "path": "assets/map_ally_mission.json",
+  "bytes": 3549,
+  "sha256": "b0b62355fb7e4c1a3d14768c8a2d599c28c62e07ab97fdaf60943cd9fd32c614"
+ },
+ {
+  "path": "assets/prajurit_pria_merah.glb",
+  "bytes": 225096,
+  "sha256": "202f19f5f861cff68faa92adb0fbeff2f9b99fc1554d97b4d62a182a662f91e5"
+ },
+ {
+  "path": "assets/prajurit_wanita_biru.glb",
+  "bytes": 233716,
+  "sha256": "0b0928ef18a462b86c2c05e3e7badc6e0ff47c80395953dd138cb7191be25a6f"
  },
  {
   "path": "assets/ui/senjata-ak.webp",
