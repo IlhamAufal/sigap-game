@@ -260,6 +260,8 @@
   .graphics{display:flex;align-items:center;gap:8px;justify-content:center;margin:10px 0 2px;font-weight:700;font-size:13px;color:#4a5243}
   .gfx-choice{pointer-events:auto;background:#e4e7d6;color:#0b0d0a;border:2px solid #0b0d0a;border-radius:10px;padding:7px 18px;cursor:pointer;font:inherit;font-weight:900;letter-spacing:.5px}
   .gfx-choice.selected{background:#bcf96b;box-shadow:3px 3px 0 #0b0d0a}
+  #gfx-rec{font-size:11.5px;font-weight:800;color:#4a5243;margin-top:5px}
+  #gfx-warn{font-size:11.5px;font-weight:800;color:#9a4a12;background:#fdeeda;border:2px solid #e8a75c;border-radius:9px;padding:6px 9px;margin-top:6px}
   .sens input{width:170px;accent-color:#2e6b1e}
   body.touch #bottomleft{left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom));text-align:center}
   body.touch #hpwrap{width:min(240px,38vw);margin:0 auto}
@@ -485,6 +487,8 @@
       <button type="button" class="gfx-choice" data-gfx="low">LOW</button>
       <button type="button" class="gfx-choice" data-gfx="high">HIGH</button>
     </div>
+    <div id="gfx-rec">Mendeteksi perangkat…</div>
+    <div id="gfx-warn" class="hidden"></div>
     <button class="play" id="btn-play">MAIN</button>
     <div id="mp-box">
       <div class="sub">MULTIPLAYER · SATU ROOM · TEAM DEATHMATCH</div>
@@ -602,9 +606,169 @@ const BOT_COLORS = [0xff7a59,0xffd23f,0x6bc5f9,0xc59bf9,0xf96bb8,0x7af9c5];
 // HP (sentuh) dan High di PC. Antialias ditentukan saat renderer dibuat
 // (High selalu AA, Low AA hanya di PC seperti sebelumnya), jadi ganti
 // Low<->High mengubah AA setelah muat ulang, tanpa membuat ulang renderer.
+// ---------- Deteksi perangkat + rekomendasi grafik ----------
+// Fondasi gerbang perangkat (tier Ultra jangka panjang nanti, belum
+// dibuat): tes singkat WebGL2/GPU/memori/core/layar + benchmark render
+// ringan sekali, hasil di-cache localStorage berversi. Default pertama
+// kali mengikuti rekomendasi; pilihan manual tersimpan TIDAK ditimpa.
+// Memilih High di perangkat lemah hanya diperingatkan, tidak dikunci.
+const DEVICE_TEST_VERSION = 1;
+function deviceBenchmark(gl){
+  // Fragment shader berat di kanvas kecil: mengukur fill-rate/ALU GPU
+  // dalam beberapa ratus ms. readPixels memaksa sinkronisasi.
+  try {
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    gl.shaderSource(vs, 'attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }');
+    gl.compileShader(vs);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    gl.shaderSource(fs, `precision highp float;
+      uniform float uT;
+      void main(){
+        vec2 uv = gl_FragCoord.xy / 384.0;
+        float a = uT;
+        for (int i = 0; i < 140; i++){
+          a += sin(uv.x * 23.0 + a) * cos(uv.y * 19.0 - a);
+          uv = vec2(uv.y, uv.x) * 1.01;
+        }
+        gl_FragColor = vec4(fract(a), fract(a*1.7), fract(a*2.3), 1.0);
+      }`);
+    gl.compileShader(fs);
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER,
+      new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const uT = gl.getUniformLocation(prog, 'uT');
+    const px = new Uint8Array(4);
+    const draw = t => { gl.uniform1f(uT, t); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    draw(0.1); draw(0.2);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    // Batasi durasi tes ~450 ms: gambar per batch 4, berhenti bila
+    // sudah lama, lalu ekstrapolasi ke 24 draw untuk skor yang sama.
+    const t0 = performance.now();
+    let done = 0;
+    while (done < 24){
+      for (let i = 0; i < 4 && done < 24; i++, done++) draw(done * 0.37);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (performance.now() - t0 > 450) break;
+    }
+    return (performance.now() - t0) * 24 / Math.max(done, 1);
+  } catch(e){ return null; }
+}
+function detectDeviceProfile(){
+  const KEY = 'sigap-device-v' + DEVICE_TEST_VERSION;
+  try {
+    const cached = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (cached && cached.v === DEVICE_TEST_VERSION &&
+        (cached.rec === 'low' || cached.rec === 'high') &&
+        Date.now() - (cached.ts || 0) < 30*24*3600*1000)
+      return cached;
+  } catch(e) {}
+  let gpu = '', webgl2 = false, benchMs = null;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 384;
+    const gl = cv.getContext('webgl2', {antialias:false, powerPreference:'high-performance'});
+    if (gl){
+      webgl2 = true;
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL
+                                        : gl.RENDERER) || '');
+      benchMs = deviceBenchmark(gl);
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+    }
+  } catch(e) {}
+  const cores = navigator.hardwareConcurrency || 0;
+  const mem = navigator.deviceMemory || 0;   // GB, hanya Chromium
+  const dpr = devicePixelRatio || 1;
+  const pixels = innerWidth * innerHeight * dpr * dpr;
+  const g = gpu.toLowerCase();
+  let score = 0;
+  // Benchmark: <=120 ms penuh, >=700 ms nol (skala log).
+  if (benchMs !== null){
+    const t = (Math.log(Math.max(benchMs,1)) - Math.log(120)) /
+              (Math.log(700) - Math.log(120));
+    score += Math.round(40 * Math.min(1, Math.max(0, 1 - t)));
+  } else score += 12;
+  // Kelas GPU dari nama renderer.
+  if (/rtx|gtx|radeon rx|radeon pro|arc a|geforce/.test(g)) score += 25;
+  else if (/apple m[1-9]|apple gpu/.test(g)) score += 22;
+  else if (/adreno \(tm\) 7|adreno 7|mali-g7|immortalis|xclipse/.test(g)) score += 16;
+  else if (/adreno \(tm\) 6|adreno 6|mali-g5|iris|uhd graphics|radeon graphics|vega/.test(g)) score += 10;
+  else if (/swiftshader|llvmpipe|software|mali-4|adreno \(tm\) 5|adreno 5|powervr/.test(g)) score += 0;
+  else score += 8;
+  score += cores >= 8 ? 10 : cores >= 6 ? 8 : cores >= 4 ? 5 : 2;
+  score += mem >= 8 ? 10 : mem >= 4 ? 7 : mem >= 2 ? 3 : mem > 0 ? 1 : 5;
+  if (webgl2) score += 5;
+  if (IS_TOUCH) score -= 8;                    // termal HP
+  if (pixels > 3.2e6) score -= 5; else if (pixels > 2.1e6) score -= 3;
+  if (dpr >= 3) score -= 3;
+  score = Math.max(0, Math.min(100, score));
+  const profile = {
+    v: DEVICE_TEST_VERSION, ts: Date.now(), score,
+    rec: (webgl2 && score >= 55) ? 'high' : 'low',
+    gpu: gpu.slice(0, 90), webgl2,
+    benchMs: benchMs === null ? null : Math.round(benchMs),
+    cores, mem, touch: IS_TOUCH,
+  };
+  try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch(e) {}
+  return profile;
+}
+const deviceProfile = detectDeviceProfile();
+function updateGfxRecUI(){
+  const rec = document.getElementById('gfx-rec');
+  const warn = document.getElementById('gfx-warn');
+  if (!rec || !warn) return;
+  const p = deviceProfile;
+  const gpuShort = p.gpu ? p.gpu.replace(/\s+/g,' ').slice(0, 44) : 'GPU tak dikenal';
+  rec.textContent = 'Rekomendasi perangkat ini: ' + p.rec.toUpperCase() +
+    ' · skor ' + p.score + '/100' + (p.touch ? ' · HP' : ' · PC') +
+    ' · ' + gpuShort;
+  rec.title = 'GPU: ' + (p.gpu || '-') + ' · WebGL2: ' + (p.webgl2 ? 'ya' : 'tidak') +
+    ' · benchmark: ' + (p.benchMs === null ? '-' : p.benchMs + ' ms') +
+    ' · core: ' + (p.cores || '-') + ' · RAM: ' + (p.mem ? p.mem + ' GB' : '-');
+  const weakHigh = graphicsQuality === 'high' && p.rec === 'low';
+  warn.classList.toggle('hidden', !weakHigh);
+  if (weakHigh)
+    warn.textContent = '⚠ Perangkat ini terdeteksi lemah untuk HIGH — ' +
+      'tetap boleh dicoba, turunkan ke LOW bila FPS rendah atau panas.';
+}
+// Monitor FPS ringan: saran turun ke Low sekali per sesi bila rata-rata
+// FPS rendah berkepanjangan di High. Tidak memaksa pindah.
+const fpsMonitor = { frames:0, since:0, playMs:0, last:0, warned:false };
+function fpsMonitorTick(nowMs){
+  if (fpsMonitor.warned || graphicsQuality !== 'high' || state !== 'playing'){
+    fpsMonitor.last = nowMs; return;
+  }
+  if (!fpsMonitor.last){ fpsMonitor.last = nowMs; fpsMonitor.since = nowMs; return; }
+  const gap = nowMs - fpsMonitor.last;
+  fpsMonitor.last = nowMs;
+  if (gap > 3000){ fpsMonitor.frames = 0; fpsMonitor.since = nowMs; return; }
+  fpsMonitor.frames++;
+  fpsMonitor.playMs += Math.min(gap, 2500);
+  const windowMs = nowMs - fpsMonitor.since;
+  if (windowMs >= 5000){
+    const fps = fpsMonitor.frames / (windowMs / 1000);
+    if (fps < 28 && fpsMonitor.playMs > 10000){
+      fpsMonitor.warned = true;
+      feed('<b>FPS rata-rata ' + Math.round(fps) + ' di HIGH</b> — ' +
+           'coba turunkan Grafik ke LOW di menu bila terasa berat.');
+    }
+    fpsMonitor.frames = 0; fpsMonitor.since = nowMs;
+  }
+}
+
 let graphicsQuality = localStorage.getItem('sigap-graphics');
 if (graphicsQuality !== 'low' && graphicsQuality !== 'high')
-  graphicsQuality = IS_TOUCH ? 'low' : 'high';
+  graphicsQuality = deviceProfile.rec;   // pertama kali: rekomendasi
 const isHighGfx = () => graphicsQuality === 'high';
 const renderer = new THREE.WebGLRenderer({
   antialias: isHighGfx() || !IS_TOUCH, powerPreference:'high-performance'});
@@ -625,14 +789,28 @@ sun.position.set(30, 45, 18);
 // perlu mengikuti pemain; 2048 di PC, 1024 di HP. Hanya mesh peta,
 // bot, dan dino yang cast/receive (ditandai saat dibuat).
 sun.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
-sun.shadow.camera.left = -58; sun.shadow.camera.right = 58;
-sun.shadow.camera.top = 58; sun.shadow.camera.bottom = -58;
+sun.shadow.camera.left = -36; sun.shadow.camera.right = 36;
+sun.shadow.camera.top = 36; sun.shadow.camera.bottom = -36;
 sun.shadow.camera.near = 5; sun.shadow.camera.far = 140;
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.35;
+sun.shadow.bias = -0.00015;
+// normalBias besar: hilangkan garis shadow acne di atap datar
+// (screenshot user 18 Des 2026) tanpa peter-panning mencolok.
+sun.shadow.normalBias = 0.85;
 sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun);
 scene.add(sun.target);
+// Kamera bayangan diperketat (+-36 m) dan mengikuti pemain dengan
+// snap 2 m: texel bayangan lebih rapat, objek jauh di luar frustum
+// bayangan tidak ikut render ke shadow map.
+const sunOffset = new THREE.Vector3(30, 45, 18);
+let shadowCenterX = 1e9, shadowCenterZ = 1e9;
+function updateShadowFollow(){
+  const cx = Math.round(player.pos.x/2)*2, cz = Math.round(player.pos.z/2)*2;
+  if (cx === shadowCenterX && cz === shadowCenterZ) return;
+  shadowCenterX = cx; shadowCenterZ = cz;
+  sun.position.set(cx + sunOffset.x, sunOffset.y, cz + sunOffset.z);
+  sun.target.position.set(cx, 0, cz);
+}
 var mapAtmosphereReady = false;
 function applyGraphicsQuality(){
   const high = isHighGfx();
@@ -655,15 +833,16 @@ function applyGraphicsQuality(){
   scene.fog.color.setHex(high ? 0xa9cfe6 : 0xbfd9e8);
   scene.fog.near = high ? 52 : 68;
   scene.fog.far = high ? 148 : 152;
-  hemi.intensity = high ? 0.92 : 1.05;
+  hemi.intensity = high ? 1.25 : 1.2;
   hemi.color.setHex(high ? 0xeaf4ff : 0xffffff);
-  hemi.groundColor.setHex(high ? 0x4d5f3d : 0x5a6b4a);
-  sun.intensity = high ? 1.95 : 1.6;
+  hemi.groundColor.setHex(high ? 0x6b7f57 : 0x71855c);
+  sun.intensity = high ? 1.75 : 1.55;
   sun.color.setHex(high ? 0xffe9c4 : 0xfff2d8);
   renderer.toneMapping = high ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-  renderer.toneMappingExposure = high ? 1.12 : 1;
+  renderer.toneMappingExposure = high ? 1.22 : 1;
   document.querySelectorAll('.gfx-choice').forEach(btn=>
     btn.classList.toggle('selected', btn.dataset.gfx === graphicsQuality));
+  updateGfxRecUI();
   if (mapAtmosphereReady)
     applyMapAtmosphere();
 }
@@ -865,7 +1044,7 @@ function crateCanvasTexture(draw, size = 512){
   draw(cv.getContext('2d'), size);
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
+  tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -1190,7 +1369,7 @@ const roofTex = crateCanvasTexture((cx,S)=>{
     cx.fillStyle=`rgb(${Math.round(201*tone)},${Math.round(201*tone)},${Math.round(194*tone)})`;
     cx.fillRect(i*t+3,j*t+3,t-6,t-6);
   }
-  cx.strokeStyle='rgba(90,92,86,0.7)';cx.lineWidth=4;
+  cx.strokeStyle='rgba(90,92,86,0.32)';cx.lineWidth=3;
   for(let i=0;i<=n;i++){cx.beginPath();cx.moveTo(i*t,0);cx.lineTo(i*t,S);cx.stroke();
     cx.beginPath();cx.moveTo(0,i*t);cx.lineTo(S,i*t);cx.stroke();}
   for(let n2=0;n2<2000;n2++){cx.fillStyle=rnd()<0.5?'rgba(100,102,96,0.16)':'rgba(255,255,250,0.14)';
@@ -1445,7 +1624,19 @@ function cratePart(mat, w,h,d,x,y,z,rx=0,ry=0,rz=0,uvRep=1){
 }
 function flushCrateBatch(){
   if (!crateBatch.size) return;
-  for (const [mat, parts] of crateBatch){
+  const chunked = new Map();
+  for (const [mat, parts] of crateBatch)
+    for (const part of parts){
+      const key = Math.floor(part[3]/CULL_CELL) + '|' +
+                  Math.floor(part[5]/CULL_CELL);
+      let byMat = chunked.get(mat);
+      if (!byMat){ byMat = new Map(); chunked.set(mat, byMat); }
+      let arr = byMat.get(key);
+      if (!arr){ arr = []; byMat.set(key, arr); }
+      arr.push(part);
+    }
+  for (const [mat, byCell] of chunked)
+  for (const parts of byCell.values()){
     const pos=[], nor=[], uvA=[], idx=[]; let offset = 0;
     for (const [w,h,d,x,y,z,rx,ry,rz,uvRep] of parts){
       const g = new THREE.BoxGeometry(w,h,d);
@@ -1535,9 +1726,23 @@ function addCrateVisual(x,y,z,w,h,d,kind){
 
 let boxBatch = null;    // Map color -> parts[], digabung saat flushBatch()
 function beginBatch(){ boxBatch = new Map(); }
+const CULL_CELL = 36;   // ukuran sel chunk frustum culling (m)
 function flushBatch(){
   if (!boxBatch) return;
-  for (const [color, parts] of boxBatch){
+  // Pecah merged per sel 36 m: bounding sphere kecil per chunk,
+  // frustum culling three.js efektif (satu merged raksasa tidak
+  // pernah ter-cull).
+  const chunks = new Map();
+  for (const [color, parts] of boxBatch)
+    for (const part of parts){
+      const key = color + '|' + Math.floor(part[3]/CULL_CELL) + '|' +
+                  Math.floor(part[5]/CULL_CELL);
+      let arr = chunks.get(key);
+      if (!arr){ arr = []; chunks.set(key, arr); }
+      arr.push(part);
+    }
+  for (const [key, parts] of chunks){
+    const color = Number(key.split('|')[0]);
     const m = new THREE.Mesh(mergedBoxGeometry(parts), arenaMat(color));
     markShadow(m);
     m.matrixAutoUpdate = false; m.updateMatrix();
@@ -1565,7 +1770,8 @@ function box(x,y,z,w,h,d,color,opts){
     ? (addCrateVisual(x,y,z,w,h,d,opts.kind), boxBatch ? null : (flushCrateBatch(), null))
     : (opts && opts.tex)
     ? (cratePart(wallMat(opts.tex, color), w,h,d,x,y,z, 0,0,0,
-        [Math.max(0.4, Math.max(w,d)/4.5), Math.max(0.4, h/4.5)]),
+        opts.tex==='roof' ? [Math.max(0.4,w/6), Math.max(0.4,d/6)]
+        : [Math.max(0.4, Math.max(w,d)/4.5), Math.max(0.4, h/4.5)]),
        boxBatch ? null : (flushCrateBatch(), null))
     : pushBoxMesh(x,y,z,w,h,d,color);
   const c = {minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,top:y+h/2,bottom:y-h/2,color};
@@ -1789,7 +1995,7 @@ function tower(cfg){
   const cols = Math.max(3, Math.round(w/1.9));
   beginBatch();
   box(x, h/2, z, w, h, d, cfg.core);                    // inti padat
-  box(x, h-0.15, z, w+0.7, 0.3, d+0.7, cfg.roof, {mm:false}); // slab atap, top=h
+  box(x, h-0.15, z, w+0.7, 0.3, d+0.7, cfg.roof, {mm:false, tex:'roof'}); // slab atap, top=h
   // parapet atap: segmen penuh 0,78 (cover jongkok) + celah tembak 0,5
   // di sisi menghadap plaza; celah tiba tangga di sudut kedatangan.
   const pw = w+0.7, pd = d+0.7, px = pw/2-0.15, pz = pd/2-0.15;
@@ -2139,6 +2345,7 @@ function plantTrees(parent, colliderList, spots){
   for (const im of [trunks, branches, blobs]){
     if (!im.count) continue;
     im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
     markShadow(im);
     im.matrixAutoUpdate = false; im.updateMatrix();
     parent.add(im);
@@ -2169,35 +2376,35 @@ function applyMapAtmosphere(){
     scene.background.setHex(0x2e2418);
     scene.fog.color.setHex(0x3a2d1e);
     scene.fog.near = 34; scene.fog.far = 118;
-    hemi.intensity = high ? 1.28 : 1.35;
+    hemi.intensity = high ? 1.45 : 1.45;
     hemi.color.setHex(0xffe3b8); hemi.groundColor.setHex(0x4a3826);
     sun.intensity = high ? 1.25 : 1.1;
     sun.color.setHex(0xffd9a0);
-    sun.position.set(38, 42, -12);
-    renderer.toneMappingExposure = high ? 1.24 : 1.05;
+    sunOffset.set(38, 42, -12); shadowCenterX = 1e9;
+    renderer.toneMappingExposure = high ? 1.3 : 1.05;
   } else if (activeMapId === 'ally'){
     // Lembah sore: langit jingga, matahari rendah dari barat.
     scene.background.setHex(high ? 0xf0bd8a : 0xf2c99b);
     scene.fog.color.setHex(0xeebd93);
     scene.fog.near = high ? 46 : 58; scene.fog.far = 150;
-    hemi.intensity = high ? 0.85 : 1.0;
+    hemi.intensity = high ? 1.1 : 1.15;
     hemi.color.setHex(0xffe8c8); hemi.groundColor.setHex(0x6b5636);
-    sun.intensity = high ? 1.85 : 1.55;
+    sun.intensity = high ? 1.7 : 1.5;
     sun.color.setHex(0xffbe78);
-    sun.position.set(-42, 30, -18);
-    renderer.toneMappingExposure = high ? 1.1 : 1;
+    sunOffset.set(-42, 30, -18); shadowCenterX = 1e9;
+    renderer.toneMappingExposure = high ? 1.18 : 1;
   } else {
     scene.background.setHex(high ? 0xa9cfe6 : 0xbfd9e8);
     scene.fog.color.setHex(high ? 0xa9cfe6 : 0xbfd9e8);
     scene.fog.near = high ? 52 : 68;
     scene.fog.far = high ? 148 : 152;
-    hemi.intensity = high ? 0.92 : 1.05;
+    hemi.intensity = high ? 1.25 : 1.2;
     hemi.color.setHex(high ? 0xeaf4ff : 0xffffff);
-    hemi.groundColor.setHex(high ? 0x4d5f3d : 0x5a6b4a);
-    sun.intensity = high ? 1.95 : 1.6;
+    hemi.groundColor.setHex(high ? 0x6b7f57 : 0x71855c);
+    sun.intensity = high ? 1.75 : 1.55;
     sun.color.setHex(high ? 0xffe9c4 : 0xfff2d8);
-    sun.position.set(30, 45, 18);
-    renderer.toneMappingExposure = high ? 1.12 : 1;
+    sunOffset.set(30, 45, 18); shadowCenterX = 1e9;
+    renderer.toneMappingExposure = high ? 1.22 : 1;
   }
 }
 const propMats = new Map();
@@ -2258,7 +2465,20 @@ function pPlane(mat, w, h, x, y, z, o){
 }
 function flushProps(parent){
   if (!propBatch) return;
-  for (const [mat, parts] of propBatch){
+  const chunked = new Map();
+  for (const [mat, parts] of propBatch)
+    for (const g of parts){
+      g.computeBoundingBox();
+      const c = g.boundingBox.getCenter(new THREE.Vector3());
+      const key = Math.floor(c.x/CULL_CELL) + '|' + Math.floor(c.z/CULL_CELL);
+      let byMat = chunked.get(mat);
+      if (!byMat){ byMat = new Map(); chunked.set(mat, byMat); }
+      let arr = byMat.get(key);
+      if (!arr){ arr = []; byMat.set(key, arr); }
+      arr.push(g);
+    }
+  for (const [mat, byCell] of chunked)
+  for (const parts of byCell.values()){
     let total = 0;
     for (const g of parts) total += g.attributes.position.count;
     const pos = new Float32Array(total*3), nor = new Float32Array(total*3),
@@ -10757,6 +10977,7 @@ let lastHudAds = -1, lastHudGap = -1, scopeWeapon = '';
 let lastMenuRender = 0;
 function animate(){
   requestAnimationFrame(animate);
+  fpsMonitorTick(performance.now());
   if (state !== 'playing' && state !== 'over'){
     const nowMs = performance.now();
     if (nowMs - lastMenuRender < 33) return;   // menu cukup 30fps
@@ -11152,6 +11373,7 @@ function animate(){
   // Pass 1 dunia (layer 0), pass 2 viewmodel (layer 1) sesudah
   // clearDepth: senjata tidak menembus tembok dan overlay
   // transparan dunia tidak bisa menggambar menembusnya.
+  updateShadowFollow();
   camera.layers.set(0);
   renderer.render(scene, camera);
   renderer.autoClear = false;
